@@ -173,6 +173,7 @@ Urutan yang terbukti efektif:
 Contoh temuan yang harus dicari:
 
 - Nama tokoh yang terpotong di dialog harus cocok dengan konteks adegan, bukan ditebak dari bunyi.
+- “He looked at her. She smiled.” jangan menjadi “Dia menatapnya. Dia tersenyum.”; gunakan nama/deskriptor: “Pria itu menatapnya. Perempuan itu tersenyum.”
 - “itu tidak apa-apa” bisa membalik negasi sumber “it was not fine”.
 - Atribusi dialog harus sesuai penutur; jangan menukar “kataku” dan “katamu” tanpa bukti dari konteks.
 - “getting the boot” bukan ditendang, tetapi diusir.

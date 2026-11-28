@@ -94,6 +94,7 @@ Periksa bahwa jumlah baris `src` setiap section sama dengan jumlah paragraf teks
 - Pertahankan `***`, penanda italic `{i}...{/i}`, dan bold `{b}...{/b}`.
 - Terjemahkan **semua** section yang diekstrak, bukan hanya chapter utama. Ini termasuk “About the Author”, “Newsletter”, afterword, dan halaman teks tambahan lain. Jika halaman promosi tidak diekstrak (mis. `jln.html`), terjemahkan frasanya lewat `auxiliary.json` (lihat langkah 3).
 - Terjemahkan dialog dengan tanda kutip Indonesia: “...” dan atribusi `,” kata X.`
+- **Pronomina he/she → dia/ia.** Gender hilang. Jika ada lebih dari satu karakter, ganti sebagian “dia” dengan nama atau deskriptor yang ada di konteks (“pria itu”, “gadis itu”, “ibunya”). Jangan menambah gender yang tidak ada di sumber; pastikan setiap “dia”/“-nya” punya anteseden jelas.
 - Baca konteks: siapa berbicara, siapa dirujuk “dia”, apa maksud idiom, apa yang baru terjadi.
 - Jangan menerjemahkan langsung frasa seperti:
   - “getting the boot” → diusir, bukan ditendang;
@@ -271,7 +272,7 @@ translation-revision-notes.md
 4. **Paragraf bergeser** membuat gambar dan scene break salah tempat. Jangan mengubah jumlah baris.
 5. **Terjemahan harfiah idiom** sering membalik makna. Baca konteks dan cari padanan Indonesia.
 6. **“If anything”, “must have”, “would I”, “getting the boot”, “settle the score”** adalah jebakan umum. Periksa modalitas dan idiom.
-7. **Nama/pronoun** bisa berubah rujukan. Jika sumber menyebut “he” untuk kakek, jangan menjadi “dia” yang ambigu.
+7. **Nama/pronoun** bisa berubah rujukan. Jika sumber menyebut “he” untuk kakek, jangan menjadi “dia” yang ambigu. Gunakan nama atau deskriptor yang jelas.
 8. **Halaman tambahan sering terlupa.** About the Author, Newsletter, afterword, dan halaman promosi tetap harus diterjemahkan; validator akan menandainya sebagai paragraf Inggris.
 9. **Watermark bukan chapter.** Baris seperti “Download all your Fav Light Novels from Just Light Novels” tidak punya section sendiri. Tangani lewat `auxiliary.json` atau padanan bawaan builder.
 10. **Jangan mengklaim selesai tanpa bukti.** Tunjukkan hasil validasi dan sampel teks.

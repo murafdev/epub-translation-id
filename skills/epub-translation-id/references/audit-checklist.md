@@ -32,6 +32,14 @@ Untuk setiap paragraf:
 - [ ] “One another again” → bertemu lagi, bukan saling menguntungkan.
 - [ ] “Never see one another again” tidak diterjemahkan menjadi “tidak saling menguntungkan”.
 
+## B1. Pronomina dan gender
+
+- [ ] Setiap “dia/ia” punya anteseden jelas dalam 1–2 kalimat.
+- [ ] Jika ada lebih dari satu karakter, gunakan nama/deskriptor, bukan rangkaian “dia”.
+- [ ] “he/she” tidak dipaksa menjadi gender yang tidak ada di sumber.
+- [ ] “-nya” yang ambigu diganti nama atau frasa yang jelas.
+- [ ] Atribusi dialog jelas penuturnya.
+
 ## C. Audit nama dan istilah
 
 Buat daftar istilah tetap untuk buku yang sedang diterjemahkan. Contoh kategori (sesuaikan dengan dunia dan gaya buku):
