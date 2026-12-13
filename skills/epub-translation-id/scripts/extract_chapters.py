@@ -21,7 +21,13 @@ import xml.etree.ElementTree as ET
 from urllib.parse import unquote
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from epub_html import body_of, extract_blocks, plain  # noqa: E402
+from epub_html import decode_doc, body_of, extract_blocks, plain  # noqa: E402
+
+# Before Python 3.15, Windows pipes default to the ANSI code page, so “ ” → and
+# other report characters would be garbled or crash the script. Always UTF-8.
+for _stream in (sys.stdout, sys.stderr):
+    if hasattr(_stream, 'reconfigure'):
+        _stream.reconfigure(encoding='utf-8', errors='replace')
 
 NS = {
     'opf': 'http://www.idpf.org/2007/opf',
@@ -120,7 +126,7 @@ def read_epub(path):
 
 
 def section_texts(z, name):
-    raw = z.read(name).decode('utf-8', 'ignore')
+    raw = decode_doc(z.read(name))
     tm = re.search(r'<title[^>]*>(.*?)</title>', raw, re.S | re.I)
     title = clean(tm.group(1)) if tm else os.path.basename(name)
     # Same block rules as extraction/build: p, headings, div, li, td, ...

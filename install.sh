@@ -142,6 +142,13 @@ AGENTS=("${UNIQUE[@]}")
 install_copy() {
   local source="$1"
   local dest="$2"
+  # Replace the whole folder so files removed in a newer version do not linger.
+  # Only ever delete a folder named after the skill.
+  if [[ "$(basename "$dest")" != "$SKILL_NAME" ]]; then
+    echo "Refusing to replace unexpected path: $dest" >&2
+    return 1
+  fi
+  rm -rf "$dest"
   mkdir -p "$dest"
   cp -R "$source/." "$dest/"
   find "$dest" -type d -name __pycache__ -prune -exec rm -rf {} +
@@ -150,6 +157,10 @@ install_copy() {
 install_link() {
   local source="$1"
   local dest="$2"
+  if [[ "$(basename "$dest")" != "$SKILL_NAME" ]]; then
+    echo "Refusing to replace unexpected path: $dest" >&2
+    return 1
+  fi
   rm -rf "$dest"
   mkdir -p "$(dirname "$dest")"
   ln -s "$source" "$dest"

@@ -1,9 +1,10 @@
 ---
 name: epub-translation-id
-version: 1.1.0
 description: Menerjemahkan EPUB (novel/light novel) ke bahasa Indonesia sambil mempertahankan seluruh gambar, struktur paragraf, dan format EPUB; melakukan audit konteks paragraf dan kalimat secara berulang, membangun EPUB final, memvalidasi gambar/XML, serta mengekstrak chapter ke TXT. Gunakan saat pengguna memberikan file EPUB dan meminta terjemahan Indonesia, perbaikan terjemahan, hasil EPUB, atau file per chapter.
 license: MIT
 compatibility: Python 3.8+; bash for the installer; optional WeasyPrint/pdfimages for render checks.
+metadata:
+  version: "1.1.1"
 ---
 
 # Terjemahan EPUB ke Bahasa Indonesia
@@ -215,16 +216,22 @@ python3 "$SKILL_DIR/scripts/final_check.py" "$EPUB" "$OUT_EPUB" \
   --workdir "$WORK" --chapters "$CHAPTERS_DIR"
 ```
 
-- `check_alignment.py` — jumlah baris, marker, dan posisi scene break; menulis `alignment.txt`.
-- `qa_report.py` — angka, tanda baca, rasio panjang, dan sisa bahasa Inggris; menulis `qa-report.txt`.
-- `check_terms.py` — `glossary.json` (`keep`/`translate`/`forbidden`); menulis `term-consistency.txt`.
-- `check_pov.py` — sudut pandang narasi (dialog dan `{i}pikiran{/i}` diabaikan); menulis `pov-report.txt`. Tabel per section memberi profil POV sumber vs terjemahan (orang pertama/ketiga/campuran). Temuan **KUAT** (narator “I/we” diganti nama tokoh atau “mereka”) hampir pasti salah dan menggagalkan `--strict`. Temuan lain hanya heuristik, karena subjek “aku” sering sah dilesapkan.
-- `check_pronouns.py` — pergantian subjek he↔she yang diterjemahkan “dia/ia” tanpa nama (“…katanya [Selene]. **Dia** [Doran] mengambil tangannya”); menulis `pronoun-report.txt`. Hanya warning: kebanyakan temuan jelas dari konteks, jadi baca tiap temuan bersama kalimat sebelumnya dan ganti dengan nama/deskriptor bila pembaca bisa salah orang. Tidak menangkap klitik `-nya` atau dua tokoh bergender sama.
-- `check_literal.py` — terjemahan terlalu harfiah; menulis `literal-report.txt`. **KIASAN**: kiasan Inggris yang muncul dengan makna dasarnya (“vibe” → “getaran”, “headshot” → “tembakan”, “weirdly bright” → “terang aneh”). **KAKU**: struktur salinan Inggris (“yang mana”, “tempat di mana”, “tidak bisa menahan diri untuk tidak”, “membuat wajah”, “Itu adalah …”). Warning saja; idiom di luar daftar tetap hanya tertangkap dengan membaca (audit C2).
-- `check_register.py` — register dialog per tokoh; penutur ditebak dari atribusi sumber (“…,” Mira said / “…,” I said → narator). Menulis `register-report.txt` berisi tabel pronomina per tokoh (aku/saya/kau/kamu/Anda/-ku/-mu/ku-), **CAMPUR** (“saya” + aku/-ku/ku-/kau/-mu dalam satu ucapan, untuk tokoh tanpa aturan), dan **ATURAN** dari `WORK/register.json` (mis. `"Doran": {"forbid": ["aku", "kau", "-ku", "-mu", "ku-"], "note": "saya/Anda"}`). Begitu panduan gaya menetapkan register seorang tokoh, tuliskan di `register.json` agar terperiksa otomatis seperti glosarium. Warning saja. Baris yang penuturnya hanya ditebak (atribusi “he/she” atau dialog bergantian) masuk daftar “perkiraan” terpisah; daftar itu tetap dibaca, karena pelanggaran nyata juga bisa ada di sana.
-- `final_check.py` — bukti akhir ZIP, metadata, NCX `docTitle`, hash gambar, `<img>`, TXT, dan glosarium; menulis `final-check.txt`.
+| Script | Memeriksa | Laporan | Sifat |
+|---|---|---|---|
+| `check_alignment.py` | jumlah baris, penanda, scene break, file `id/` tanpa `src/` | `alignment.txt` | gate |
+| `check_terms.py` | `glossary.json` (`keep`/`translate`/`forbidden`) | `term-consistency.txt` | gate (`--strict`) |
+| `check_pov.py` | sudut pandang narasi; temuan **KUAT** (narator “I” jadi nama/“mereka”) | `pov-report.txt` | gate (`--strict`) |
+| `final_check.py` | ZIP, metadata, NCX `docTitle`, hash gambar, `<img>`, TXT, glosarium | `final-check.txt` | gate |
+| `qa_report.py` | angka, `?`/`!`, petik, kapital pembuka, rasio panjang, sisa Inggris | `qa-report.txt` | warning |
+| `check_pronouns.py` | pergantian he↔she yang jadi “dia” tanpa nama | `pronoun-report.txt` | warning |
+| `check_literal.py` | kiasan harfiah (**KIASAN**) dan struktur salinan Inggris (**KAKU**) | `literal-report.txt` | warning |
+| `check_register.py` | pronomina dialog per tokoh; aturan di `register.json` | `register-report.txt` | warning |
+
+Temuan warning tetap dibaca satu per satu; cara membacanya ada di `references/qa-scripts.md`.
+
 - Gunakan `apply_fixes.py` untuk menerapkan temuan audit per baris; selalu `--dry-run` dulu.
-- Detail: `references/qa-scripts.md`.
+- Semua script QA keluar dengan kode `2` jika `WORKDIR` salah atau tidak berisi `section-*.txt`. Kode 2 berarti pemeriksaan **tidak berjalan**, bukan lulus.
+- `epub_html.py` dan `qa_common.py` adalah modul bantu, tidak dijalankan langsung.
 
 ### 5. Audit semantik berulang
 
@@ -321,51 +328,32 @@ archive/
 translation-revision-notes.md
 ```
 
-## Checklist gambar (khusus)
+## Checklist
 
-- [ ] Semua file gambar asli ada di EPUB final.
-- [ ] Hash setiap gambar sama dengan asli.
-- [ ] Jumlah `<img>` di XHTML sama dengan sumber.
-- [ ] Gambar inline ada di antara paragraf yang benar, bukan hanya di folder.
-- [ ] Cover tampil (bukan hanya SVG yang tidak didukung reader).
-- [ ] Color insert, front matter, character design, dan logo ada.
-- [ ] Tidak ada gambar yang terpotong/tersembunyi karena `height:100%` tanpa lebar.
-
-## Checklist bahasa
-
-- [ ] EYD V: ejaan, tanda baca, huruf kapital, kata depan, partikel.
-- [ ] Dialog memakai tanda kutip dan koma yang tepat.
-- [ ] Istilah konsisten di seluruh buku.
-- [ ] Nama tokoh/tempat tidak berubah-ubah.
-- [ ] Nama diri tidak diinfleksikan (`-nya`, `-ku`, `-mu`).
-- [ ] `work/glossary.json` dan `docs/GLOSSARY.md` sinkron.
-- [ ] `check_terms.py --strict` tidak melaporkan warning.
-- [ ] Tidak ada terjemahan literal yang mengubah maksud.
-- [ ] Tidak ada kalimat yang hanya enak dibaca tetapi bertentangan dengan sumber.
-- [ ] About the Author, Newsletter, afterword, dan halaman teks tambahan sudah diterjemahkan.
-- [ ] Label TOC/NCX dan halaman gambar (Color Inserts, Title Page, dst.) sudah diterjemahkan.
-- [ ] Halaman promosi/watermark tidak menyisakan kalimat Inggris (lihat `auxiliary.json`).
+Checklist audit lengkap, termasuk gambar dan bahasa: `references/audit-checklist.md`.
 
 ## Jebakan yang sudah terbukti
 
-1. **Gambar hilang saat regenerasi HTML.** Builder yang hanya menyalin paragraf akan membuang `<img>`. Selalu simpan peta `indeks paragraf → tag gambar` dan sisipkan kembali.
-2. **`height="100%"` membuat gambar tidak tampil** di sebagian reader. Gunakan lebar responsif dan `height:auto`.
-3. **Cover SVG tidak tampil** di reader EPUB2 tertentu. Sediakan fallback `<img>`.
-4. **Paragraf bergeser** membuat gambar dan scene break salah tempat. Jangan mengubah jumlah baris.
-5. **Terjemahan harfiah idiom** sering membalik makna. Baca konteks dan cari padanan Indonesia.
-6. **“If anything”, “must have”, “would I”, “getting the boot”, “settle the score”** adalah jebakan umum. Periksa modalitas dan idiom.
-7. **Nama/pronoun** bisa berubah rujukan. Jika sumber menyebut “he” untuk kakek, jangan menjadi “dia” yang ambigu. Gunakan nama atau deskriptor yang jelas.
-8. **Halaman tambahan sering terlupa.** About the Author, Newsletter, afterword, dan halaman promosi tetap harus diterjemahkan; validator akan menandainya sebagai paragraf Inggris.
-9. **Watermark bukan chapter.** Baris seperti “Download all your Fav Light Novels from Just Light Novels” tidak punya section sendiri. Tangani lewat `auxiliary.json` atau padanan bawaan builder.
-10. **Jangan mengklaim selesai tanpa bukti.** Tunjukkan hasil validasi dan sampel teks.
-11. **`docTitle` NCX bisa terduplikasi** jika replacement diterapkan dua kali dan nilai baru mengandung nilai lama. Builder 1.1.0 mengambil `docTitle` dari `metadata.json`; jangan menambal manual tanpa memeriksa ulang.
-12. **Nama diri bisa terinfleksi.** “Nama-nya”, “Nama-ku”, atau “Nama-mu” adalah kesalahan; gunakan “milik Nama”/“bagi Nama”.
-13. **“Extra Chapter” bisa salah menjadi selingan/slug.** Gunakan `ekstra-XX.txt`; cek `EXTRA_RE` jika pola judul buku berbeda.
-14. **Perubahan istilah tanpa audit target** bisa menyisakan bentuk lama atau merusak grammar. Audit semua baris terdampak.
-15. **Tanpa backup**, perubahan istilah besar sulit dibandingkan/dikembalikan. Simpan `archive/<book>-vN.epub` sebelum rebuild.
-16. **Teks link ikut diterjemahkan.** Jika seluruh paragraf bukan link, teks link (URL, nomor catatan kaki) harus tetap muncul di terjemahan; kalau tidak, builder tidak bisa menempatkan ulang link dan validator gagal.
-17. **Tanda bintang bukan italic.** “C*ptain C*smo” adalah teks sensor. Builder lama mengubah `*...*` menjadi italic dan menghapus bintangnya; builder sekarang hanya mengenal `{i}`/`{b}`.
-18. **Panduan gaya yang salah menghasilkan kesalahan sistematis.** Panduan yang keliru menyebut bab campuran sebagai “orang ketiga” membuat penerjemah mengganti “Around us… I surmised” menjadi “Di sekitar mereka… dugaan Arlen”. Semua pemeriksaan bentuk tetap lulus; hanya `check_pov.py` atau audit makna yang menangkapnya.
+Detail dan contoh: `references/pitfalls.md`.
+
+1. Builder yang meregenerasi HTML membuang gambar; selalu ganti teks di tempat.
+2. Gambar `height="100%"` tidak tampil di sebagian reader; pakai lebar responsif + `height:auto`.
+3. Cover SVG tidak tampil di reader EPUB2; sediakan fallback `<img>`.
+4. Jumlah baris yang bergeser memindahkan gambar dan scene break; jangan ubah jumlah baris.
+5. Idiom yang diterjemahkan harfiah sering membalik makna; cari padanan Indonesia.
+6. Modalitas dan idiom (“if anything”, “must have”, “would I”, “settle the score”) adalah jebakan umum.
+7. “He/she” bisa berpindah rujukan; pakai nama atau deskriptor bila “dia” ambigu.
+8. About the Author, Newsletter, afterword, dan halaman promosi tetap diterjemahkan.
+9. Watermark bukan chapter; tangani lewat `auxiliary.json`.
+10. Jangan mengklaim selesai tanpa bukti validasi dan sampel teks.
+11. `docTitle` NCX bisa terduplikasi; ambil dari `metadata.json`, jangan ditambal manual.
+12. Nama diri tidak diberi `-nya`/`-ku`/`-mu` langsung; pakai “milik Nama” atau `Nama-ku`.
+13. “Extra Chapter” menjadi `ekstra-XX.txt`; sesuaikan `EXTRA_RE` bila pola judul berbeda.
+14. Perubahan istilah butuh audit semua baris terdampak, bukan hanya find/replace.
+15. Simpan `archive/<book>-vN.epub` sebelum rebuild besar.
+16. Teks link (URL, nomor catatan kaki) harus tetap ada di terjemahan.
+17. Tanda bintang adalah teks (sensor), bukan italic; hanya `{i}`/`{b}` yang menjadi format.
+18. Panduan gaya bisa salah; verifikasi POV dengan `check_pov.py` terhadap sumber.
 
 ## Etika dan hak cipta
 

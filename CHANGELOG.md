@@ -1,5 +1,25 @@
 # Changelog
 
+## 1.1.1 — 2026-12-14
+
+Perbaikan dari audit repo.
+
+- **Windows + Python ≤3.14:** saat output ditangkap lewat pipe (seperti yang dilakukan agent), script menulis teks dalam code page ANSI. Akibatnya “ ” jadi rusak, dan karakter seperti → membuat script crash. Semua script kini selalu menulis UTF-8.
+- **Gate tidak lagi lulus diam-diam:** script QA yang diberi `WORKDIR` salah atau kosong dulu melaporkan “0 problem(s)” dengan kode 0. Sekarang keluar dengan kode 2 (modul baru `qa_common.py`). `check_terms.py --strict` tanpa `glossary.json` juga keluar dengan kode 2.
+- **`check_alignment.py`:** file `id/` tanpa pasangan `src/` dilaporkan sebagai `ORPHAN`.
+- **`build_epub.py`:** EPUB ditulis ke file sementara lalu diganti secara atomik, sehingga build yang gagal tidak menghapus EPUB sebelumnya.
+- **EPUB non-UTF-8:**
+  - EPUB 2 boleh memakai UTF-16 atau encoding lain yang dideklarasikan. Ekstraktor, validator, dan `final_check` kini membaca encoding itu lewat `epub_html.decode_doc()`, tidak lagi membuang byte diam-diam.
+  - Builder mengonversi file seperti itu ke UTF-8 sebelum diproses.
+- **`--help`:** `build_epub.py`, `extract_sections.py`, dan `validate_epub.py` keluar dengan kode 0 untuk `--help`.
+- **`install.sh`:**
+  - mode `--copy` mengganti seluruh folder skill, sehingga file yang dihapus di versi baru tidak tertinggal;
+  - installer menolak menghapus path yang bukan bernama `epub-translation-id`.
+- **`SKILL.md`:**
+  - `version` dipindah ke `metadata.version`, sesuai spesifikasi Agent Skills;
+  - isinya dirampingkan dari ±3.250 menjadi ±2.760 kata: detail 18 jebakan pindah ke `references/pitfalls.md`, rincian script QA menjadi tabel, dan checklist gambar/bahasa pindah ke `references/audit-checklist.md` (bagian F).
+- **CI:** ditambah Windows (Python 3.8 dan 3.13); tes bertambah menjadi 11 suite.
+
 ## 1.1.0 — 2026-12-14
 
 Diuji pada satu light novel penuh (14 bab, ±51 ribu kata, 18 section), dari ekstraksi sampai EPUB final dan TXT per chapter.

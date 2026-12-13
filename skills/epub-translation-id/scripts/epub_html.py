@@ -10,7 +10,10 @@
   visible text, used to prove that nothing was lost during extraction.
 - image_refs()/element_ids()/link_targets(): structural facts used by the
   validator to compare the output EPUB directly against the source EPUB.
+- decode_doc(): decode an XHTML/XML file that may not be UTF-8 (EPUB 2
+  allows UTF-16 and a declared encoding).
 """
+import codecs
 import difflib
 import html
 import os
@@ -42,6 +45,29 @@ TOKEN_RE = re.compile(
     re.S)
 TAG_RE = re.compile(r'<(/?)\s*([A-Za-z][\w:.-]*)(.*?)(/?)\s*>$', re.S)
 ATTR_RE = re.compile(r'([\w:.-]+)\s*=\s*(?:"([^"]*)"|\'([^\']*)\')')
+
+
+XML_ENCODING_RE = re.compile(rb'^\s*<\?xml[^>]*?encoding\s*=\s*["\']([A-Za-z0-9._-]+)["\']')
+
+
+def decode_doc(data):
+    """Decode XHTML/XML bytes: BOM first, then UTF-16 without BOM, then the
+    encoding in the XML declaration, else UTF-8. Never drops text silently:
+    undecodable bytes become U+FFFD, which the LOSS/validator checks will see."""
+    for bom, enc in ((codecs.BOM_UTF8, 'utf-8-sig'),
+                     (codecs.BOM_UTF16_LE, 'utf-16'), (codecs.BOM_UTF16_BE, 'utf-16')):
+        if data.startswith(bom):
+            return data.decode(enc, 'replace')
+    if data[:2] == b'<\x00':
+        return data.decode('utf-16-le', 'replace')
+    if data[:2] == b'\x00<':
+        return data.decode('utf-16-be', 'replace')
+    m = XML_ENCODING_RE.match(data)
+    enc = m.group(1).decode('ascii') if m else 'utf-8'
+    try:
+        return data.decode(enc)
+    except (LookupError, UnicodeDecodeError):
+        return data.decode('utf-8', 'replace')
 
 
 def body_of(raw):

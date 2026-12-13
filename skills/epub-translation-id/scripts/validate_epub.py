@@ -25,9 +25,15 @@ from collections import Counter
 from urllib.parse import unquote
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from epub_html import (SKIP_FILE_RE, body_of, visible_tokens,  # noqa: E402
+from epub_html import (decode_doc, SKIP_FILE_RE, body_of, visible_tokens,  # noqa: E402
                        line_tokens, missing_tokens, image_refs, element_ids,
                        link_targets, extract_blocks, title_in_body)
+
+# Before Python 3.15, Windows pipes default to the ANSI code page, so “ ” → and
+# other report characters would be garbled or crash the script. Always UTF-8.
+for _stream in (sys.stdout, sys.stderr):
+    if hasattr(_stream, 'reconfigure'):
+        _stream.reconfigure(encoding='utf-8', errors='replace')
 
 XHTML_EXT = ('.html', '.xhtml', '.htm')
 
@@ -88,6 +94,9 @@ def body_blocks(raw):
 
 
 def main():
+    if any(a in ('-h', '--help') for a in sys.argv[1:]):
+        print(__doc__)
+        sys.exit(0)
     if len(sys.argv) != 4:
         print(__doc__)
         sys.exit(1)
@@ -157,7 +166,7 @@ def main():
     names_set = set(names)
     for n in names:
         if n.endswith(('.html', '.xhtml')):
-            t = z.read(n).decode('utf-8', 'ignore')
+            t = decode_doc(z.read(n))
             for m in re.finditer(r'(?:src|href)="([^"#]+)(?:#[^"]*)?"', t):
                 target = os.path.normpath(
                     os.path.join(os.path.dirname(n), unquote(m.group(1)))).replace('\\', '/')
@@ -172,7 +181,7 @@ def main():
         issues.append(f'files missing from output: {missing_files[:12]}')
 
     def read(zz, n):
-        return zz.read(n).decode('utf-8', 'ignore')
+        return decode_doc(zz.read(n))
 
     src_docs = {n: read(o, n) for n in src_names if n.lower().endswith(XHTML_EXT)}
     out_docs = {n: read(z, n) for n in names if n.lower().endswith(XHTML_EXT)}
@@ -230,7 +239,7 @@ def main():
         n = section['file']
         if n not in names_set:
             continue
-        t = z.read(n).decode('utf-8', 'ignore')
+        t = decode_doc(z.read(n))
         text_count, positions = section_layout(
             body_of(t), section, body_of(src_docs.get(n, '')))
         expected_pos = [int(im['index']) for im in section.get('images', [])]
@@ -309,7 +318,7 @@ def main():
     for n in names:
         if not n.endswith(('.html', '.xhtml')):
             continue
-        t = z.read(n).decode('utf-8', 'ignore')
+        t = decode_doc(z.read(n))
         for block in body_blocks(t):
             ws = re.findall(r"[A-Za-z][A-Za-z'’-]+", block.lower())
             if len(ws) < 10:
@@ -329,7 +338,7 @@ def main():
     if glossary:
         visible = '\n'.join(
             html.unescape(re.sub(r'<[^>]+>', ' ',
-                                 z.read(n).decode('utf-8', 'ignore')))
+                                 decode_doc(z.read(n))))
             for n in names if n.endswith(('.html', '.xhtml')))
         keep = glossary.get('keep', [])
         translate = glossary.get('translate', {})

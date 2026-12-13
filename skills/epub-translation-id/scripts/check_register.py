@@ -62,6 +62,13 @@ import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from check_pronouns import infer_genders  # noqa: E402
+from qa_common import require_sections  # noqa: E402
+
+# Before Python 3.15, Windows pipes default to the ANSI code page, so “ ” → and
+# other report characters would be garbled or crash the script. Always UTF-8.
+for _stream in (sys.stdout, sys.stderr):
+    if hasattr(_stream, 'reconfigure'):
+        _stream.reconfigure(encoding='utf-8', errors='replace')
 
 VERBS = (r'(?:said|asked|shouted|yelled|replied|answered|muttered|murmured|whispered|exclaimed|cried|called|added|'
          r'continued|snapped|demanded|insisted|declared|admitted|explained|mumbled|grumbled|interjected|protested|'
@@ -182,6 +189,7 @@ def main():
     parser.add_argument('--section', help='only this section id, e.g. 0015')
     args = parser.parse_args()
     work = args.workdir
+    require_sections(work, 'src', 'id')
     rules = load_rules(args.register or os.path.join(work, 'register.json'))
     speakers_rules = rules.get('speakers', {})
 

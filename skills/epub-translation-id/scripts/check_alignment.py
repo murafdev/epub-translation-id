@@ -12,6 +12,13 @@ import glob
 import os
 import re
 import sys
+from qa_common import require_sections  # noqa: E402
+
+# Before Python 3.15, Windows pipes default to the ANSI code page, so “ ” → and
+# other report characters would be garbled or crash the script. Always UTF-8.
+for _stream in (sys.stdout, sys.stderr):
+    if hasattr(_stream, 'reconfigure'):
+        _stream.reconfigure(encoding='utf-8', errors='replace')
 
 
 def read_lines(path):
@@ -38,6 +45,7 @@ def main():
     parser.add_argument('workdir', help='workspace containing src/ and id/')
     args = parser.parse_args()
     work = args.workdir
+    require_sections(work, 'src', 'id')
     src_dir = os.path.join(work, 'src')
     id_dir = os.path.join(work, 'id')
     report = []
@@ -78,6 +86,13 @@ def main():
             report.append(f'FAIL     {name}: ' + '; '.join(problems))
         else:
             report.append(f'OK       {name}: {len(trans)} lines')
+
+    # A translation with no source (renamed or stray file) would never be built.
+    src_names = {os.path.basename(p) for p in glob.glob(os.path.join(src_dir, 'section-*.txt'))}
+    for id_path in sorted(glob.glob(os.path.join(id_dir, 'section-*.txt'))):
+        if os.path.basename(id_path) not in src_names:
+            report.append(f'ORPHAN   {os.path.basename(id_path)}: no matching src/ file')
+            failures += 1
 
     report.append(f'\n{failures} problem(s)')
     text = '\n'.join(report)

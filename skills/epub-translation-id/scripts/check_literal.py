@@ -29,6 +29,13 @@ import glob
 import os
 import re
 import sys
+from qa_common import require_sections  # noqa: E402
+
+# Before Python 3.15, Windows pipes default to the ANSI code page, so “ ” → and
+# other report characters would be garbled or crash the script. Always UTF-8.
+for _stream in (sys.stdout, sys.stderr):
+    if hasattr(_stream, 'reconfigure'):
+        _stream.reconfigure(encoding='utf-8', errors='replace')
 
 # (label, Indonesian pattern, suggestion). Patterns are case-insensitive
 # unless the label starts with "^" (sentence-initial, case-sensitive).
@@ -110,6 +117,7 @@ def main():
     parser.add_argument('--section', help='only this section id, e.g. 0015')
     args = parser.parse_args()
     work = args.workdir
+    require_sections(work, 'src', 'id')
     pattern = f'section-{args.section}.txt' if args.section else 'section-*.txt'
 
     kaku = [(label, re.compile(p, 0 if label.startswith('^') else re.I), hint)

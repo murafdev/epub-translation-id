@@ -26,6 +26,13 @@ import json
 import os
 import re
 import sys
+from qa_common import require_sections  # noqa: E402
+
+# Before Python 3.15, Windows pipes default to the ANSI code page, so “ ” → and
+# other report characters would be garbled or crash the script. Always UTF-8.
+for _stream in (sys.stdout, sys.stderr):
+    if hasattr(_stream, 'reconfigure'):
+        _stream.reconfigure(encoding='utf-8', errors='replace')
 
 
 def term_count(text, term):
@@ -41,13 +48,15 @@ def main():
                         help='exit 1 when warnings exist')
     args = parser.parse_args()
     work = args.workdir
+    require_sections(work, 'id')
     glossary_path = args.glossary or os.path.join(work, 'glossary.json')
     if not os.path.exists(glossary_path):
         text = f'glossary not found: {glossary_path}'
         print(text)
         open(os.path.join(work, 'term-consistency.txt'), 'w',
              encoding='utf-8').write(text + '\n')
-        return 0
+        # --strict is a gate: a missing glossary must not look like a pass.
+        return 2 if args.strict else 0
 
     glossary = json.load(open(glossary_path, encoding='utf-8'))
     keep = glossary.get('keep', [])

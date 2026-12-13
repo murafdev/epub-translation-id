@@ -25,8 +25,14 @@ from collections import Counter
 from urllib.parse import unquote
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from epub_html import (SKIP_FILE_RE, HEADINGS, body_of, extract_blocks,  # noqa: E402
+from epub_html import (decode_doc, SKIP_FILE_RE, HEADINGS, body_of, extract_blocks,  # noqa: E402
                        visible_tokens, line_tokens, missing_tokens, plain, norm)
+
+# Before Python 3.15, Windows pipes default to the ANSI code page, so “ ” → and
+# other report characters would be garbled or crash the script. Always UTF-8.
+for _stream in (sys.stdout, sys.stderr):
+    if hasattr(_stream, 'reconfigure'):
+        _stream.reconfigure(encoding='utf-8', errors='replace')
 
 NS = {
     'opf': 'http://www.idpf.org/2007/opf',
@@ -56,6 +62,9 @@ def unique_id(sid, used):
 
 
 def main():
+    if any(a in ('-h', '--help') for a in sys.argv[1:]):
+        print(__doc__)
+        sys.exit(0)
     if len(sys.argv) != 3:
         print(__doc__)
         sys.exit(1)
@@ -86,7 +95,7 @@ def main():
             continue
         if SKIP_FILE_RE.match(os.path.basename(name)):
             continue
-        raw = z.read(name).decode('utf-8', 'ignore')
+        raw = decode_doc(z.read(name))
         body = body_of(raw)
         if not body:
             continue

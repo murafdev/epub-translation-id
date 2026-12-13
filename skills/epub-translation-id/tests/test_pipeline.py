@@ -279,6 +279,46 @@ def test_extraction_edge_cases():
         assert rc == 0 and "issues: 0" in report, report
 
 
+def test_utf16_source():
+    """An EPUB 2 chapter stored as UTF-16 is extracted, built and validated."""
+    with tempfile.TemporaryDirectory(prefix="epub-skill-utf16-") as td:
+        base = Path(td)
+        epub = make_book(base, {
+            "c1.html": """<head><title>Chapter 1: Café</title></head><body>
+<p>Chapter 1: Café</p>
+<p>“Naïve,” she said.</p>
+</body>""",
+        })
+        # Re-pack with the chapter encoded as UTF-16 (BOM + declaration).
+        recoded = base / "utf16.epub"
+        with zipfile.ZipFile(epub) as zin, zipfile.ZipFile(recoded, "w") as zout:
+            for item in zin.infolist():
+                data = zin.read(item.filename)
+                if item.filename.endswith("c1.html"):
+                    data = (data.decode("utf-8")
+                            .replace('encoding="utf-8"', 'encoding="utf-16"')
+                            .encode("utf-16"))
+                zout.writestr(item, data)
+        work = base / "work"
+        rc, log = run_rc(SCRIPTS / "extract_sections.py", recoded, work)
+        assert rc == 0 and "LOSS" not in log, log
+        sid = json.loads((work / "meta.json").read_text(encoding="utf-8"))["sections"][0]["id"]
+        src = (work / "src" / f"section-{sid}.txt").read_text(encoding="utf-8")
+        assert "“Naïve,” she said." in src, src
+        write(work / "id" / f"section-{sid}.txt", "Bab 1: Kafe\n“Naif,” katanya.\n")
+        out_epub = base / "out.epub"
+        rc, log = run_rc(SCRIPTS / "build_epub.py", recoded, work, out_epub)
+        assert rc == 0 and "converted to UTF-8" in log, log
+        with zipfile.ZipFile(out_epub) as z:
+            h = z.read("OEBPS/Text/c1.html").decode("utf-8")
+        assert "“Naif,” katanya." in h and 'encoding="utf-8"' in h, h
+        rc, log = run_rc(SCRIPTS / "validate_epub.py", recoded, out_epub, work)
+        assert rc == 0, log
+        # --help is not an error.
+        for name in ("build_epub.py", "extract_sections.py", "validate_epub.py"):
+            assert run_rc(SCRIPTS / name, "--help")[0] == 0, name
+
+
 def test_builder_in_place():
     """Translation replaces text only; tags, ids, links and images survive."""
     with tempfile.TemporaryDirectory(prefix="epub-skill-build-") as td:
@@ -551,6 +591,28 @@ def test_check_register():
         assert rc == 1
 
 
+def test_qa_wrong_workdir():
+    """A wrong or empty WORKDIR is an error, never a silent “0 problems”."""
+    scripts = ["check_alignment.py", "check_terms.py", "check_pov.py", "qa_report.py",
+               "check_pronouns.py", "check_literal.py", "check_register.py"]
+    with tempfile.TemporaryDirectory(prefix="epub-skill-empty-") as td:
+        for name in scripts:
+            rc, _ = run_rc(SCRIPTS / name, td)
+            assert rc == 2, (name, rc)
+            rc, _ = run_rc(SCRIPTS / name, Path(td) / "missing")
+            assert rc == 2, (name, rc)
+        # Sections present but no glossary: --strict fails, plain run passes.
+        work = Path(td)
+        write(work / "id" / "section-0001.txt", "Judul\nTeks.\n")
+        assert run_rc(SCRIPTS / "check_terms.py", work, "--strict")[0] == 2
+        assert run_rc(SCRIPTS / "check_terms.py", work)[0] == 0
+        # A translation file with no source is reported.
+        write(work / "src" / "section-0001.txt", "Title\nText.\n")
+        write(work / "id" / "section-0002.txt", "Judul\nTeks.\n")
+        rc, out = run_rc(SCRIPTS / "check_alignment.py", work)
+        assert rc == 1 and "ORPHAN   section-0002.txt" in out, out
+
+
 def test_qa_report_structural():
     """Structural problems are counted in the total, and line numbers stay
     true to the file even when a blank line is present."""
@@ -783,6 +845,10 @@ def main():
     print("OK: literal translation check passed")
     test_check_register()
     print("OK: register check passed")
+    test_qa_wrong_workdir()
+    print("OK: wrong workdir is an error")
+    test_utf16_source()
+    print("OK: UTF-16 source EPUB")
 
 
 if __name__ == "__main__":

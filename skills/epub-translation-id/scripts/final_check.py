@@ -18,6 +18,15 @@ import sys
 import zipfile
 import xml.etree.ElementTree as ET
 
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from epub_html import decode_doc  # noqa: E402
+
+# Before Python 3.15, Windows pipes default to the ANSI code page, so “ ” → and
+# other report characters would be garbled or crash the script. Always UTF-8.
+for _stream in (sys.stdout, sys.stderr):
+    if hasattr(_stream, 'reconfigure'):
+        _stream.reconfigure(encoding='utf-8', errors='replace')
+
 NS = {
     'opf': 'http://www.idpf.org/2007/opf',
     'dc': 'http://purl.org/dc/elements/1.1/',
@@ -80,7 +89,7 @@ def main():
 
             ncx_name = next((n for n in names if n.endswith('.ncx')), None)
             if ncx_name:
-                ncx = z.read(ncx_name).decode('utf-8', 'ignore')
+                ncx = decode_doc(z.read(ncx_name))
                 match = re.search(r'<docTitle>\s*<text>(.*?)</text>', ncx, re.S)
                 doc_title = match.group(1) if match else '-'
                 lines.append(f'ncx docTitle: {doc_title}')
@@ -92,7 +101,7 @@ def main():
             else:
                 lines.append('ncx docTitle: -')
 
-            text = '\n'.join(z.read(n).decode('utf-8', 'ignore')
+            text = '\n'.join(decode_doc(z.read(n))
                              for n in names if n.endswith(('.html', '.xhtml')))
             img_tags = sum(len(re.findall(rb'<img\b', z.read(n)))
                            for n in names if n.endswith(('.html', '.xhtml')))

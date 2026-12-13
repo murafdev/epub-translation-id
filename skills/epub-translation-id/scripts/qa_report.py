@@ -22,6 +22,13 @@ import glob
 import os
 import re
 import sys
+from qa_common import require_sections  # noqa: E402
+
+# Before Python 3.15, Windows pipes default to the ANSI code page, so “ ” → and
+# other report characters would be garbled or crash the script. Always UTF-8.
+for _stream in (sys.stdout, sys.stderr):
+    if hasattr(_stream, 'reconfigure'):
+        _stream.reconfigure(encoding='utf-8', errors='replace')
 
 ENG = set(
     'the and that with from this have will your you not are was were for but '
@@ -68,6 +75,7 @@ def main():
                         help='exit 1 when any flag is found')
     args = parser.parse_args()
     work = args.workdir
+    require_sections(work, 'src', 'id')
     src_dir = os.path.join(work, 'src')
     id_dir = os.path.join(work, 'id')
     report = []

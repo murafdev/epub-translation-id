@@ -34,6 +34,13 @@ import glob
 import os
 import re
 import sys
+from qa_common import require_sections  # noqa: E402
+
+# Before Python 3.15, Windows pipes default to the ANSI code page, so “ ” → and
+# other report characters would be garbled or crash the script. Always UTF-8.
+for _stream in (sys.stdout, sys.stderr):
+    if hasattr(_stream, 'reconfigure'):
+        _stream.reconfigure(encoding='utf-8', errors='replace')
 
 # "I" must stay case-sensitive (lower-case "i" is not a pronoun); the other
 # pronouns are matched in any case, including "WE WERE" in drop-cap openings.
@@ -146,6 +153,7 @@ def main():
     parser.add_argument('--section', help='only this section id, e.g. 0015')
     args = parser.parse_args()
     work = args.workdir
+    require_sections(work, 'src', 'id')
 
     table = [f'{"section":18s} {"narasi":>6s} {"EN 1st":>7s} {"ID 1st":>7s}  '
              f'{"POV sumber":14s} {"POV terjemahan":14s} judul']

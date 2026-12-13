@@ -167,3 +167,30 @@ Jalankan `check_literal.py`, lalu baca tiap temuan. Script hanya mengenal daftar
 - [ ] Total durasi di `daftar-isi.txt` masuk akal untuk kecepatan `--wpm` yang dipakai.
 - [ ] Laporan validasi, alignment, QA, terms, dan final-check ditulis.
 - [ ] Backup versi sebelumnya disimpan jika ada perubahan besar.
+
+## F. Checklist ringkas gambar dan bahasa
+
+### Gambar
+
+- [ ] Semua file gambar asli ada di EPUB final.
+- [ ] Hash setiap gambar sama dengan asli.
+- [ ] Jumlah `<img>` di XHTML sama dengan sumber.
+- [ ] Gambar inline ada di antara paragraf yang benar, bukan hanya di folder.
+- [ ] Cover tampil (bukan hanya SVG yang tidak didukung reader).
+- [ ] Color insert, front matter, character design, dan logo ada.
+- [ ] Tidak ada gambar yang terpotong/tersembunyi karena `height:100%` tanpa lebar.
+
+### Bahasa
+
+- [ ] EYD V: ejaan, tanda baca, huruf kapital, kata depan, partikel.
+- [ ] Dialog memakai tanda kutip dan koma yang tepat.
+- [ ] Istilah konsisten di seluruh buku.
+- [ ] Nama tokoh/tempat tidak berubah-ubah.
+- [ ] Nama diri tidak diinfleksikan (`-nya`, `-ku`, `-mu`).
+- [ ] `work/glossary.json` dan `docs/GLOSSARY.md` sinkron.
+- [ ] `check_terms.py --strict` tidak melaporkan warning.
+- [ ] Tidak ada terjemahan literal yang mengubah maksud.
+- [ ] Tidak ada kalimat yang hanya enak dibaca tetapi bertentangan dengan sumber.
+- [ ] About the Author, Newsletter, afterword, dan halaman teks tambahan sudah diterjemahkan.
+- [ ] Label TOC/NCX dan halaman gambar (Color Inserts, Title Page, dst.) sudah diterjemahkan.
+- [ ] Halaman promosi/watermark tidak menyisakan kalimat Inggris (lihat `auxiliary.json`).

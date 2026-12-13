@@ -31,7 +31,13 @@ longer matches src/.
 import sys, os, re, json, html, shutil, zipfile
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from epub_html import extract_blocks, plain, norm  # noqa: E402
+from epub_html import decode_doc, extract_blocks, plain, norm  # noqa: E402
+
+# Before Python 3.15, Windows pipes default to the ANSI code page, so “ ” → and
+# other report characters would be garbled or crash the script. Always UTF-8.
+for _stream in (sys.stdout, sys.stderr):
+    if hasattr(_stream, 'reconfigure'):
+        _stream.reconfigure(encoding='utf-8', errors='replace')
 
 SENT_OPEN, SENT_CLOSE, SENT_END = '', '', ''
 
@@ -263,7 +269,27 @@ def set_doc_title(doc, title):
     return doc
 
 
+def normalise_encoding(build):
+    """Rewrite non-UTF-8 XHTML/OPF/NCX (EPUB 2 allows UTF-16 or a declared
+    encoding) as UTF-8, so every later step can read and write UTF-8 only."""
+    for p in all_files(build, ('.html', '.xhtml', '.htm', '.ncx', '.opf')):
+        data = open(p, 'rb').read()
+        try:
+            data.decode('utf-8')
+            continue
+        except UnicodeDecodeError:
+            pass
+        text = decode_doc(data).lstrip('﻿')
+        text = re.sub(r'(<\?xml[^>]*?encoding\s*=\s*)(["\'])[A-Za-z0-9._-]+\2',
+                      r'\1\2utf-8\2', text, count=1)
+        open(p, 'w', encoding='utf-8', newline='').write(text)
+        print(f'converted to UTF-8: {os.path.relpath(p, build)}')
+
+
 def main():
+    if any(a in ('-h', '--help') for a in sys.argv[1:]):
+        print(__doc__)
+        sys.exit(0)
     args = [a for a in sys.argv[1:] if a != '--keep-build']
     keep = len(args) != len(sys.argv) - 1
     if len(args) != 3:
@@ -289,6 +315,7 @@ def run(source, work, out_epub, build):
     meta = json.load(open(os.path.join(work, 'meta.json'), encoding='utf-8'))
     with zipfile.ZipFile(source) as z:
         z.extractall(build)
+    normalise_encoding(build)
 
     translated, translated_files, errors, warnings = {}, set(), [], []
     for section in meta['sections']:
@@ -434,9 +461,10 @@ def run(source, work, out_epub, build):
     # Package EPUB: mimetype first, uncompressed, with the exact required bytes.
     out_dir = os.path.dirname(os.path.abspath(out_epub))
     os.makedirs(out_dir, exist_ok=True)
-    if os.path.exists(out_epub):
-        os.remove(out_epub)
-    with zipfile.ZipFile(out_epub, 'w') as z:
+    # Write to a temporary file first, so a failure while zipping never leaves
+    # the previous EPUB deleted or a half-written one in its place.
+    tmp_epub = out_epub + '.part'
+    with zipfile.ZipFile(tmp_epub, 'w') as z:
         z.writestr('mimetype', b'application/epub+zip',
                    compress_type=zipfile.ZIP_STORED)
         for root, dirs, files in os.walk(build):
@@ -448,6 +476,7 @@ def run(source, work, out_epub, build):
                 if arc == 'mimetype':
                     continue
                 z.write(p, arc, compress_type=zipfile.ZIP_DEFLATED)
+    os.replace(tmp_epub, out_epub)
     print(f'written {out_epub} ({os.path.getsize(out_epub)} bytes)')
     print(f'sections translated: {len(translated)}')
     if warnings:

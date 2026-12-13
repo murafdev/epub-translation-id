@@ -37,6 +37,13 @@ import glob
 import os
 import re
 import sys
+from qa_common import require_sections  # noqa: E402
+
+# Before Python 3.15, Windows pipes default to the ANSI code page, so “ ” → and
+# other report characters would be garbled or crash the script. Always UTF-8.
+for _stream in (sys.stdout, sys.stderr):
+    if hasattr(_stream, 'reconfigure'):
+        _stream.reconfigure(encoding='utf-8', errors='replace')
 
 EN_PRON = re.compile(r"\b(he|him|his|himself|she|her|hers|herself)\b", re.I)
 MALE = {'he', 'him', 'his', 'himself'}
@@ -128,6 +135,7 @@ def main():
     parser.add_argument('--section', help='only this section id, e.g. 0015')
     args = parser.parse_args()
     work = args.workdir
+    require_sections(work, 'src', 'id')
 
     pairs = []
     for src_path in sorted(glob.glob(os.path.join(work, 'src', 'section-*.txt'))):
