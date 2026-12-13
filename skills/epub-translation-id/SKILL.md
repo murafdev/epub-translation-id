@@ -1,5 +1,6 @@
 ---
 name: epub-translation-id
+version: 1.1.0
 description: Menerjemahkan EPUB (novel/light novel) ke bahasa Indonesia sambil mempertahankan seluruh gambar, struktur paragraf, dan format EPUB; melakukan audit konteks paragraf dan kalimat secara berulang, membangun EPUB final, memvalidasi gambar/XML, serta mengekstrak chapter ke TXT. Gunakan saat pengguna memberikan file EPUB dan meminta terjemahan Indonesia, perbaikan terjemahan, hasil EPUB, atau file per chapter.
 license: MIT
 compatibility: Python 3.8+; bash for the installer; optional WeasyPrint/pdfimages for render checks.
@@ -84,7 +85,9 @@ Script menghasilkan:
 - `meta.json` — judul, jumlah paragraf teks, daftar gambar beserta indeks paragraf;
 - `image_manifest.json` — path dan hash gambar.
 
-Periksa bahwa jumlah baris `src` setiap section sama dengan jumlah paragraf teks di EPUB.
+Setiap elemen blok yang berisi teks (`<p>`, heading, `<div>`, `<li>`, `<td>`, `<blockquote>`, dst.) menjadi satu baris. Setiap `<img>` dan `<svg>` dicatat di mana pun posisinya (di dalam `<p>`, `<div>`, `<figure>`, atau langsung di `<body>`). Jika `<title>` sama di banyak file (mis. judul buku), heading pertama dipakai sebagai judul section.
+
+Ekstraktor membandingkan sendiri hasilnya dengan teks yang terlihat di sumber. Jika ada teks yang tidak tertangkap, ia mencetak baris `LOSS ...` dan keluar dengan kode `3`. **Jangan lanjut menerjemahkan sebelum `LOSS` diselesaikan.**
 
 ### 2. Terjemahkan paragraf per paragraf
 
@@ -107,24 +110,48 @@ Periksa bahwa jumlah baris `src` setiap section sama dengan jumlah paragraf teks
 
 Gunakan contoh terjemahan pengguna jika ada sebagai acuan suara dan istilah, tetapi tetap periksa konteksnya.
 
+**Panduan gaya adalah dugaan, sumber adalah fakta.** Klaim per bab di panduan gaya (POV, penutur, register) harus diverifikasi terhadap sumber sebelum dipakai. Jalankan `check_pov.py` pada `src/` sejak awal dan cocokkan tabel POV-nya dengan panduan. Peralihan POV di tengah bab (mis. adegan dibuka orang ketiga lalu narator “aku” muncul) adalah pilihan penulis: **ikuti sumber baris per baris**, jangan diratakan.
+
+### 2a. Istilah, nama diri, dan glosarium
+
+- Buat `work/glossary.json` untuk aturan yang bisa dicek mesin:
+
+```json
+{
+  "keep": ["NamaDiri"],
+  "translate": {"Source Title": "Judul Terjemahan"},
+  "forbidden": ["Terjemahan Lama"]
+}
+```
+
+- Buat `docs/GLOSSARY.md` sebagai sumber keputusan manusia: nama tokoh, tempat, gelar, istilah, ungkapan, onomatope, dan judul bab. Gunakan `references/glossary-template.md`.
+- **Nama diri tidak diinfleksikan.** Jangan menambah `-nya`, `-ku`, atau `-mu`; gunakan “milik Nama” atau “bagi Nama”.
+- Untuk gelar ilahi/kerajaan/tempur, tulis semua pilihan dan kategorinya, lalu putuskan **Tetap** atau **Terjemahkan**. Catat istilah turunan yang ikut berubah (mis. “X God” memengaruhi “X God Style” dan “X God Armor”).
+- `translate` hanya diwajibkan jika istilah sumber muncul di buku; entri yang tidak terpakai dilewati.
+- Jika keputusan berubah: perbarui `glossary.json`, terjemahan, dan `docs/GLOSSARY.md`; lakukan audit target pada semua baris terdampak, bukan hanya find/replace.
+- Alur lengkap: `references/terminology-workflow.md`.
+
 ### 3. Bangun EPUB
 
 ```bash
 python3 "$SKILL_DIR/scripts/build_epub.py" "$EPUB" "$WORK" "$OUT_EPUB"
 ```
 
-Builder harus:
+Builder mengganti teks **di tempat** (in-place): dokumen asli dibaca dengan aturan yang sama dengan ekstraktor, lalu hanya teks setiap baris yang diganti. Builder:
 - menyalin semua file asli, termasuk seluruh `Images/`;
-- mempertahankan `<head>`, atribut `<body>`, dan wrapper `<div>` tunggal agar CSS/path tetap aman;
-- mengganti hanya section yang punya terjemahan;
-- menyisipkan kembali gambar inline pada indeks paragraf yang tercatat;
-- mempertahankan `id` gambar dan path relatifnya;
-- menormalkan gambar agar tampil: `width:100%; max-width:100%; height:auto; display:block; margin:0 auto;` (kecuali logo kecil);
+- mempertahankan semua tag blok, class, `id`, wrapper `<span>`/`<div>`, gambar, dan SVG persis di tempatnya;
+- menempatkan ulang link dalam paragraf (`<a href>`, `<a id>`) di sekitar teks yang sama pada terjemahan. Jika teks link tidak ditemukan, builder mencetak `WARNING` dan validator melaporkan link yang hilang. Pertahankan teks link (URL, nomor catatan kaki) apa adanya. Link yang membungkus seluruh paragraf ikut membungkus seluruh terjemahan;
+- mempertahankan `<br/>` setelah titik dua di judul (“Bab 1:<br/>Judul”);
+- hanya mengubah gambar ber-`height:100%` (diganti `width:100%; height:auto`). Atribut lain, ornamen, dan logo tidak disentuh;
 - memberi page break sebelum/sesudah ilustrasi penuh halaman chapter;
 - mengganti cover SVG dengan `<img>` sebagai fallback;
-- memperbarui `<title>`, TOC, NCX, dan `dc:language` menjadi `id`;
+- memperbarui `<title>`, TOC, NCX (termasuk `docTitle`), dan `dc:language` menjadi `id`. Label diganti sekali jalan dan hanya di halaman non-section serta `<text>` NCX, tidak pernah di prosa bab;
 - memperbarui `dc:title`/`dc:creator`/`dc:identifier` jika `metadata.json` disediakan;
 - menulis `mimetype` sebagai entri pertama dan tanpa kompresi.
+
+**Build berhenti tanpa menulis EPUB** jika jumlah baris `id/` tidak cocok, penanda `{i}`/`{b}` tidak seimbang, atau dokumen sumber tidak lagi cocok dengan `src/`.
+
+Batasan: styling campuran di dalam satu paragraf (drop cap, small caps, warna) tidak punya penanda, jadi paragraf itu menjadi teks biasa. Hanya italic/bold (`{i}`/`{b}`) yang dipertahankan.
 
 Dua file opsional di `$WORK`:
 
@@ -160,9 +187,44 @@ Yang harus diperiksa:
 - jumlah baris `src` = `id` = jumlah paragraf di `meta.json`;
 - tidak ada perbedaan angka, tanda tanya, tanda seru, atau tanda kutip pembuka yang menunjukkan paragraf bergeser.
 
-Validator keluar dengan kode `2` jika ada masalah. Jangan mengabaikan temuan “possible untranslated English paragraphs”; periksa apakah itu halaman tambahan yang belum diterjemahkan, lalu terjemahkan atau tambahkan padanannya.
+Pemeriksaan berikut membandingkan output **langsung dengan EPUB sumber**, bukan dengan `meta.json`, sehingga bug ekstraktor/builder tidak bisa menyembunyikan kehilangan data:
+- semua file sumber masih ada di output;
+- setiap XHTML merujuk gambar yang sama (`<img src>` dan `<image>` SVG);
+- setiap XHTML mempertahankan link `<a href>`-nya;
+- setiap fragmen link (`file.html#id`) yang valid di sumber (NCX, TOC, catatan kaki) masih valid di output;
+- `src/section-*.txt` memuat seluruh teks yang terlihat di dokumen sumbernya;
+- dokumen spine yang berisi teks sudah diekstrak (kecuali yang sengaja dilewati);
+- section terjemahan punya jumlah blok teks yang persis sama dengan `meta.json`.
+
+Validator keluar dengan kode `2` jika ada masalah. Jika `work/glossary.json` ada, validator juga memeriksa istilah `keep`/`translate`/`forbidden`. Jangan mengabaikan temuan “possible untranslated English paragraphs”; periksa apakah itu halaman tambahan yang belum diterjemahkan, lalu terjemahkan atau tambahkan padanannya.
 
 Jika tersedia, render setiap section dengan WeasyPrint dan periksa `pdfimages -list` untuk memastikan gambar benar-benar muncul.
+
+### 4a. QA tambahan
+
+```bash
+python3 "$SKILL_DIR/scripts/check_alignment.py" "$WORK"
+python3 "$SKILL_DIR/scripts/qa_report.py" "$WORK"
+python3 "$SKILL_DIR/scripts/check_terms.py" "$WORK" --strict
+python3 "$SKILL_DIR/scripts/check_pov.py" "$WORK" --strict
+python3 "$SKILL_DIR/scripts/check_pronouns.py" "$WORK"   # warning; baca tiap temuan
+python3 "$SKILL_DIR/scripts/check_literal.py" "$WORK"    # warning; baca tiap temuan
+python3 "$SKILL_DIR/scripts/check_register.py" "$WORK"   # warning; pakai register.json bila ada
+# Setelah langkah 6 (extract_chapters.py), agar folder chapter sudah ada:
+python3 "$SKILL_DIR/scripts/final_check.py" "$EPUB" "$OUT_EPUB" \
+  --workdir "$WORK" --chapters "$CHAPTERS_DIR"
+```
+
+- `check_alignment.py` — jumlah baris, marker, dan posisi scene break; menulis `alignment.txt`.
+- `qa_report.py` — angka, tanda baca, rasio panjang, dan sisa bahasa Inggris; menulis `qa-report.txt`.
+- `check_terms.py` — `glossary.json` (`keep`/`translate`/`forbidden`); menulis `term-consistency.txt`.
+- `check_pov.py` — sudut pandang narasi (dialog dan `{i}pikiran{/i}` diabaikan); menulis `pov-report.txt`. Tabel per section memberi profil POV sumber vs terjemahan (orang pertama/ketiga/campuran). Temuan **KUAT** (narator “I/we” diganti nama tokoh atau “mereka”) hampir pasti salah dan menggagalkan `--strict`. Temuan lain hanya heuristik, karena subjek “aku” sering sah dilesapkan.
+- `check_pronouns.py` — pergantian subjek he↔she yang diterjemahkan “dia/ia” tanpa nama (“…katanya [Selene]. **Dia** [Doran] mengambil tangannya”); menulis `pronoun-report.txt`. Hanya warning: kebanyakan temuan jelas dari konteks, jadi baca tiap temuan bersama kalimat sebelumnya dan ganti dengan nama/deskriptor bila pembaca bisa salah orang. Tidak menangkap klitik `-nya` atau dua tokoh bergender sama.
+- `check_literal.py` — terjemahan terlalu harfiah; menulis `literal-report.txt`. **KIASAN**: kiasan Inggris yang muncul dengan makna dasarnya (“vibe” → “getaran”, “headshot” → “tembakan”, “weirdly bright” → “terang aneh”). **KAKU**: struktur salinan Inggris (“yang mana”, “tempat di mana”, “tidak bisa menahan diri untuk tidak”, “membuat wajah”, “Itu adalah …”). Warning saja; idiom di luar daftar tetap hanya tertangkap dengan membaca (audit C2).
+- `check_register.py` — register dialog per tokoh; penutur ditebak dari atribusi sumber (“…,” Mira said / “…,” I said → narator). Menulis `register-report.txt` berisi tabel pronomina per tokoh (aku/saya/kau/kamu/Anda/-ku/-mu/ku-), **CAMPUR** (“saya” + aku/-ku/ku-/kau/-mu dalam satu ucapan, untuk tokoh tanpa aturan), dan **ATURAN** dari `WORK/register.json` (mis. `"Doran": {"forbid": ["aku", "kau", "-ku", "-mu", "ku-"], "note": "saya/Anda"}`). Begitu panduan gaya menetapkan register seorang tokoh, tuliskan di `register.json` agar terperiksa otomatis seperti glosarium. Warning saja. Baris yang penuturnya hanya ditebak (atribusi “he/she” atau dialog bergantian) masuk daftar “perkiraan” terpisah; daftar itu tetap dibaca, karena pelanggaran nyata juga bisa ada di sana.
+- `final_check.py` — bukti akhir ZIP, metadata, NCX `docTitle`, hash gambar, `<img>`, TXT, dan glosarium; menulis `final-check.txt`.
+- Gunakan `apply_fixes.py` untuk menerapkan temuan audit per baris; selalu `--dry-run` dulu.
+- Detail: `references/qa-scripts.md`.
 
 ### 5. Audit semantik berulang
 
@@ -186,6 +248,8 @@ Berhenti hanya setelah putaran terakhir tidak menemukan kesalahan makna yang pas
 
 Catat setiap temuan dan perbaikan di `translation-revision-notes.md`: lokasi, teks sebelum, teks sesudah, dan alasan konteks. Ini bukti audit, bukan sekadar klaim.
 
+**Audit target untuk perubahan istilah:** jika hanya mengubah nama diri/gelar, periksa semua baris yang mengandung istilah lama/baru, bandingkan dengan sumber, dan pastikan grammar serta pronomina tetap benar. Audit penuh diperlukan jika perubahan menyentuh dialog, negasi, atau banyak baris.
+
 ### 6. Ekstrak chapter ke TXT
 
 ```bash
@@ -199,17 +263,17 @@ python3 "$SKILL_DIR/scripts/extract_chapters.py" "$OUT_EPUB" "$WORK" "$CHAPTERS_
 ```
 
 Hasil:
-- satu file TXT per chapter (`bab-01.txt`, dst.; selingan menjadi `selingan-01.txt`);
+- satu file TXT per chapter (`bab-01.txt`, dst.; selingan menjadi `selingan-01.txt`; bab ekstra menjadi `ekstra-01.txt`);
 - halaman front/back matter (TOC, copyright, About the Author, Newsletter, cover) dilewati;
 - judul di baris pertama;
 - TXT chapter hanya berisi judul dan paragraf, tanpa header durasi;
 - paragraf dipisahkan baris kosong;
 - scene break `***` dipertahankan;
-- `daftar-isi.txt` berisi nama file, jumlah kata, perkiraan durasi TTS, judul, dan total durasi.
+- `daftar-isi.txt` berisi nama file, jumlah kata, perkiraan durasi TTS, judul, dan total durasi. Kolomnya rata, angka ribuan memakai titik (5.880), durasi selalu “X mnt Y dtk”, dan totalnya “N bagian” (bab, selingan, dan ekstra).
 
 Durasi dihitung dari jumlah kata (termasuk judul) pada kecepatan `--wpm`, dibulatkan ke detik. Default 140 kata/menit adalah estimasi konservatif (upper bound), berguna untuk merencanakan kuota TTS; gunakan 150–160 untuk estimasi yang lebih cepat. Ini estimasi, bukan durasi pasti.
 
-Jika penamaan chapter buku lain berbeda, sesuaikan `CHAPTER_RE` dan `INTERLUDE_RE` di script; judul yang tidak cocok akan menjadi nama file slug.
+Jika penamaan chapter buku lain berbeda, sesuaikan `CHAPTER_RE`, `EXTRA_RE`, dan `INTERLUDE_RE` di script; judul yang tidak cocok akan menjadi nama file slug.
 
 ### 7. Laporan akhir
 
@@ -222,7 +286,9 @@ Sertakan bukti, bukan hanya klaim:
 - hasil validasi XML/OPF/NCX;
 - jumlah isu penyelarasan paragraf;
 - ringkasan `translation-revision-notes.md` dengan contoh sebelum → sesudah;
-- sampel teks dari awal/tengah/akhir buku.
+- sampel teks dari awal/tengah/akhir buku;
+- status glosarium (`check_terms.py`/`final_check.py`);
+- path backup versi sebelumnya jika ada perubahan besar.
 
 ## Format keluaran yang disarankan
 
@@ -230,15 +296,28 @@ Sertakan bukti, bukan hanya klaim:
 $WORK/
   src/                  # paragraf sumber, satu baris per paragraf
   id/                   # terjemahan, selaras baris dengan src
-  build/                # EPUB yang sedang dibangun
+  build/                # sementara: dihapus setelah build (kecuali --keep-build)
   meta.json
   image_manifest.json
   auxiliary.json        # opsional: padanan frasa halaman promosi
   metadata.json         # opsional: judul/penulis/identifier final
+  glossary.json         # opsional: keep/translate/forbidden
 $OUT_EPUB               # EPUB final
-chapters/               # TXT per chapter (bersih) + daftar-isi.txt berdurasi
-validation.txt
-image-audit.txt
+chapters/               # TXT per chapter + daftar-isi.txt berdurasi
+docs/GLOSSARY.md        # glosarium manusia + lembar keputusan
+reports/
+  validation.txt
+  alignment.txt
+  qa-report.txt
+  term-consistency.txt
+  final-check.txt
+  image-hashes.txt
+audit/
+  findings-*.md
+  verification-*.md
+  applied-fixes.md
+archive/
+  <book>-v1.epub        # backup sebelum perubahan besar
 translation-revision-notes.md
 ```
 
@@ -258,6 +337,9 @@ translation-revision-notes.md
 - [ ] Dialog memakai tanda kutip dan koma yang tepat.
 - [ ] Istilah konsisten di seluruh buku.
 - [ ] Nama tokoh/tempat tidak berubah-ubah.
+- [ ] Nama diri tidak diinfleksikan (`-nya`, `-ku`, `-mu`).
+- [ ] `work/glossary.json` dan `docs/GLOSSARY.md` sinkron.
+- [ ] `check_terms.py --strict` tidak melaporkan warning.
 - [ ] Tidak ada terjemahan literal yang mengubah maksud.
 - [ ] Tidak ada kalimat yang hanya enak dibaca tetapi bertentangan dengan sumber.
 - [ ] About the Author, Newsletter, afterword, dan halaman teks tambahan sudah diterjemahkan.
@@ -276,6 +358,14 @@ translation-revision-notes.md
 8. **Halaman tambahan sering terlupa.** About the Author, Newsletter, afterword, dan halaman promosi tetap harus diterjemahkan; validator akan menandainya sebagai paragraf Inggris.
 9. **Watermark bukan chapter.** Baris seperti “Download all your Fav Light Novels from Just Light Novels” tidak punya section sendiri. Tangani lewat `auxiliary.json` atau padanan bawaan builder.
 10. **Jangan mengklaim selesai tanpa bukti.** Tunjukkan hasil validasi dan sampel teks.
+11. **`docTitle` NCX bisa terduplikasi** jika replacement diterapkan dua kali dan nilai baru mengandung nilai lama. Builder 1.1.0 mengambil `docTitle` dari `metadata.json`; jangan menambal manual tanpa memeriksa ulang.
+12. **Nama diri bisa terinfleksi.** “Nama-nya”, “Nama-ku”, atau “Nama-mu” adalah kesalahan; gunakan “milik Nama”/“bagi Nama”.
+13. **“Extra Chapter” bisa salah menjadi selingan/slug.** Gunakan `ekstra-XX.txt`; cek `EXTRA_RE` jika pola judul buku berbeda.
+14. **Perubahan istilah tanpa audit target** bisa menyisakan bentuk lama atau merusak grammar. Audit semua baris terdampak.
+15. **Tanpa backup**, perubahan istilah besar sulit dibandingkan/dikembalikan. Simpan `archive/<book>-vN.epub` sebelum rebuild.
+16. **Teks link ikut diterjemahkan.** Jika seluruh paragraf bukan link, teks link (URL, nomor catatan kaki) harus tetap muncul di terjemahan; kalau tidak, builder tidak bisa menempatkan ulang link dan validator gagal.
+17. **Tanda bintang bukan italic.** “C*ptain C*smo” adalah teks sensor. Builder lama mengubah `*...*` menjadi italic dan menghapus bintangnya; builder sekarang hanya mengenal `{i}`/`{b}`.
+18. **Panduan gaya yang salah menghasilkan kesalahan sistematis.** Panduan yang keliru menyebut bab campuran sebagai “orang ketiga” membuat penerjemah mengganti “Around us… I surmised” menjadi “Di sekitar mereka… dugaan Arlen”. Semua pemeriksaan bentuk tetap lulus; hanya `check_pov.py` atau audit makna yang menangkapnya.
 
 ## Etika dan hak cipta
 

@@ -41,8 +41,14 @@ For project scope, use `.opencode/skills`, `.claude/skills`, `.agents/skills`, o
 - All images preserved byte-identical; inline images reinserted at the correct paragraph.
 - Responsive images and SVG cover fallback.
 - Context, sentence, and independent chapter audits.
-- EPUB validation: XML/OPF/NCX, manifest/spine, image hashes/positions, links, and leftover English.
+- In-place builder: block tags, classes, ids, links, images, and SVG stay exactly where they were.
+- EPUB validation against the source EPUB: XML/OPF/NCX, manifest/spine, image hashes/positions, links and `#id` fragments, text completeness, and leftover English.
+- Glossary gate (`glossary.json`: keep / translate / forbidden).
+- QA reports: alignment, POV, pronoun switches, overly literal phrasing, per-character dialogue register, punctuation and number drift.
+- Line-level fix tool with dry run and an audit log.
 - Clean chapter TXT export; TTS duration only in `daftar-isi.txt`.
+
+See [CHANGELOG.md](CHANGELOG.md).
 
 ## Usage
 
@@ -85,8 +91,14 @@ Mendukung OpenCode, Claude Code, Codex, Cursor, Gemini CLI, dan host Agent Skill
 - Semua gambar dipertahankan identik; gambar inline dikembalikan ke posisi yang benar.
 - Gambar responsif dan fallback cover SVG.
 - Audit konteks, kalimat, dan chapter independen.
-- Validasi EPUB: XML/OPF/NCX, manifest/spine, hash/posisi gambar, link, dan sisa bahasa Inggris.
+- Builder in-place: tag blok, class, id, link, gambar, dan SVG tetap di tempatnya.
+- Validasi EPUB terhadap EPUB sumber: XML/OPF/NCX, manifest/spine, hash/posisi gambar, link dan fragmen `#id`, kelengkapan teks, dan sisa bahasa Inggris.
+- Gate glosarium (`glossary.json`: keep / translate / forbidden).
+- Laporan QA: keselarasan, POV, pergantian pronomina, terjemahan terlalu harfiah, register dialog per tokoh, serta pergeseran tanda baca dan angka.
+- Alat perbaikan per baris dengan dry run dan log audit.
 - TXT chapter bersih; durasi TTS hanya di `daftar-isi.txt`.
+
+Lihat [CHANGELOG.md](CHANGELOG.md).
 
 ### Cara pakai
 

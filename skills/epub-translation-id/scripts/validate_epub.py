@@ -7,18 +7,35 @@ Usage:
 Checks include ZIP/mimetype integrity, XML parsing, OPF manifest/spine,
 SHA-256 identity of every image, internal links, image counts and positions,
 paragraph alignment, and suspicious untranslated English paragraphs.
+
+Checks against the SOURCE EPUB itself (not only meta.json), so an extractor or
+builder bug cannot hide data loss:
+- every source file still exists in the output;
+- each XHTML document references the same images (<img src>, SVG <image>);
+- each XHTML document keeps its <a href> links;
+- every link fragment that resolved in the source (NCX, TOC, footnotes) still
+  resolves in the output;
+- src/section-*.txt captures all visible text of its source document;
+- spine documents with text were extracted (unless skipped by design);
+- translated sections have exactly meta.json's number of text blocks.
 """
 import sys, os, re, json, html, hashlib, zipfile
 import xml.etree.ElementTree as ET
-from html.parser import HTMLParser
+from collections import Counter
 from urllib.parse import unquote
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from epub_html import (SKIP_FILE_RE, body_of, visible_tokens,  # noqa: E402
+                       line_tokens, missing_tokens, image_refs, element_ids,
+                       link_targets, extract_blocks, title_in_body)
+
+XHTML_EXT = ('.html', '.xhtml', '.htm')
 
 NS = {
     'opf': 'http://www.idpf.org/2007/opf',
     'dc': 'http://purl.org/dc/elements/1.1/',
 }
 IMG_EXT = ('.jpg', '.jpeg', '.png', '.gif', '.webp', '.svg')
-BLOCKS = {'p', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6'}
 ENG = set(
     'the and that with from this have will your you not are was were for but '
     'what would could should there their they them then than when where which '
@@ -28,44 +45,33 @@ ENG = set(
     'through without within along across behind beyond upon against among around'.split())
 
 
-class SectionParser(HTMLParser):
-    """Count text paragraphs and record the text index of each <img>."""
+def section_layout(body, section, source_body):
+    """(text block count, image indices) of an output section, converted to
+    meta.json coordinates ([title] + lines)."""
+    lines, images = extract_blocks(body)
+    in_body = section.get('title_in_body')
+    if in_body is None:
+        # meta.json from an older extractor: decide on the untranslated
+        # source document, where the heading still matches meta's title.
+        src_lines, _ = extract_blocks(source_body)
+        in_body = title_in_body(src_lines, section['title'])
+    if in_body:
+        return len(lines), [im['index'] for im in images]
+    # meta.json counts a title line that is not in the body; images after the
+    # first text line are shifted by one in meta.json.
+    return len(lines) + 1, [im['index'] + (1 if im['index'] > 0 else 0)
+                            for im in images]
 
-    def __init__(self):
-        super().__init__(convert_charrefs=True)
-        self.depth = 0
-        self.buf = []
-        self.text_count = 0
-        self.images = []
 
-    def handle_starttag(self, tag, attrs):
-        tag = tag.lower()
-        if tag in BLOCKS:
-            if self.depth == 0:
-                self.buf = []
-            self.depth += 1
-        elif tag == 'img':
-            self.images.append(self.text_count)
+def term_count(text, term):
+    return len(re.findall(r'(?<!\w)' + re.escape(term) + r'(?!\w)', text))
 
-    def handle_startendtag(self, tag, attrs):
-        if tag.lower() == 'img':
-            self.images.append(self.text_count)
-        else:
-            self.handle_starttag(tag, attrs)
-            self.handle_endtag(tag)
 
-    def handle_data(self, data):
-        if self.depth > 0:
-            self.buf.append(data)
-
-    def handle_endtag(self, tag):
-        tag = tag.lower()
-        if tag in BLOCKS and self.depth > 0:
-            text = ' '.join(''.join(self.buf).split())
-            if text:
-                self.text_count += 1
-            self.depth -= 1
-            self.buf = []
+def load_glossary(work):
+    path = os.path.join(work, 'glossary.json')
+    if not os.path.exists(path):
+        return None
+    return json.load(open(path, encoding='utf-8'))
 
 
 def body_blocks(raw):
@@ -159,25 +165,120 @@ def main():
                         ('http', 'mailto', 'data:', 'tel:')):
                     issues.append(f'broken link {n}: {m.group(1)}')
 
+    # --- Source-vs-output structure (independent of meta.json) -------------
+    src_names = o.namelist()
+    missing_files = sorted(set(src_names) - names_set)
+    if missing_files:
+        issues.append(f'files missing from output: {missing_files[:12]}')
+
+    def read(zz, n):
+        return zz.read(n).decode('utf-8', 'ignore')
+
+    src_docs = {n: read(o, n) for n in src_names if n.lower().endswith(XHTML_EXT)}
+    out_docs = {n: read(z, n) for n in names if n.lower().endswith(XHTML_EXT)}
+    ref_checked = 0
+    for n, src_doc in src_docs.items():
+        if n not in out_docs:
+            continue
+        a_refs = image_refs(body_of(src_doc) or src_doc, n)
+        b_refs = image_refs(body_of(out_docs[n]) or out_docs[n], n)
+        ref_checked += sum(a_refs.values())
+        lost = a_refs - b_refs
+        if lost:
+            issues.append(f'{n}: image references lost vs source: '
+                          f'{sorted(lost.elements())}')
+        added = b_refs - a_refs
+        if added:
+            issues.append(f'{n}: image references added vs source: '
+                          f'{sorted(added.elements())}')
+        a_links = link_targets(src_doc, n, external=True)
+        b_links = link_targets(out_docs[n], n, external=True)
+        lost_links = a_links - b_links
+        if lost_links:
+            sample = [f'{t}#{f}' if f else t for (t, f) in lost_links][:6]
+            issues.append(f'{n}: {sum(lost_links.values())} link(s) lost vs '
+                          f'source, e.g. {sample}')
+    report.append(f'image references compared with source: {ref_checked}')
+
+    # Link fragments that resolved in the source must still resolve.
+    src_ids = {n: element_ids(d) for n, d in src_docs.items()}
+    out_ids = {n: element_ids(d) for n, d in out_docs.items()}
+    link_sources = dict(src_docs)
+    for n in src_names:
+        if n.endswith('.ncx'):
+            link_sources[n] = read(o, n)
+    broken_frags = set()
+    frag_checked = 0
+    for n, doc in link_sources.items():
+        for (target, frag) in link_targets(doc, n):
+            if not frag or frag not in src_ids.get(target, ()):
+                continue
+            frag_checked += 1
+            if frag not in out_ids.get(target, ()):
+                broken_frags.add(f'{target}#{frag} (linked from {n})')
+    if broken_frags:
+        issues.append(f'link targets (id) lost vs source: {len(broken_frags)}')
+        for item in sorted(broken_frags)[:12]:
+            issues.append(f'  {item}')
+    report.append(f'link fragments checked: {frag_checked}')
+
     # Image counts and positions per translated section.
     meta = json.load(open(os.path.join(work, 'meta.json'), encoding='utf-8'))
     positions_checked = 0
+    extracted_files = {s['file'] for s in meta['sections']}
     for section in meta['sections']:
         n = section['file']
         if n not in names_set:
             continue
         t = z.read(n).decode('utf-8', 'ignore')
-        count = len(re.findall(r'<img\b', t, re.I))
-        expected = len(section.get('images', []))
-        if count != expected:
-            issues.append(f'{n}: img count {count}, expected {expected}')
-
-        parser = SectionParser()
-        parser.feed(t)
+        text_count, positions = section_layout(
+            body_of(t), section, body_of(src_docs.get(n, '')))
         expected_pos = [int(im['index']) for im in section.get('images', [])]
-        if parser.images != expected_pos:
-            issues.append(f'{n}: img positions {parser.images}, expected {expected_pos}')
+        if len(positions) != len(expected_pos):
+            issues.append(f'{n}: image count {len(positions)}, '
+                          f'expected {len(expected_pos)}')
+        elif positions != expected_pos:
+            issues.append(f'{n}: img positions {positions}, expected {expected_pos}')
         positions_checked += len(expected_pos)
+
+        # A translated section must contain exactly one text block per line.
+        if os.path.exists(os.path.join(work, 'id', f'section-{section["id"]}.txt')):
+            if text_count != section['paragraphs']:
+                issues.append(f'{n}: {text_count} text blocks in output, '
+                              f'expected {section["paragraphs"]}')
+
+        # Extraction coverage: src/ must hold all visible source text.
+        src_txt = os.path.join(work, 'src', f'section-{section["id"]}.txt')
+        if n in src_docs and os.path.exists(src_txt):
+            lines = [l for l in open(src_txt, encoding='utf-8') if l.strip()]
+            gaps = missing_tokens(visible_tokens(body_of(src_docs[n])),
+                                  line_tokens(lines))
+            for gap in gaps:
+                issues.append(f'{n}: source text missing from '
+                              f'src/section-{section["id"]}.txt: "{gap[:120]}"')
+
+    # Spine documents with text that were never extracted.
+    try:
+        src_opf_name = next(x for x in src_names if x.endswith('.opf'))
+        src_opf = ET.fromstring(o.read(src_opf_name))
+        src_base = os.path.dirname(src_opf_name)
+        src_manifest = {i.get('id'): i.get('href')
+                        for i in src_opf.findall('.//opf:manifest/opf:item', NS)}
+        for ref in src_opf.findall('.//opf:spine/opf:itemref', NS):
+            href = src_manifest.get(ref.get('idref'))
+            if not href:
+                continue
+            n = os.path.normpath(os.path.join(
+                src_base, unquote(href))).replace('\\', '/')
+            if (n in extracted_files or n not in src_docs
+                    or SKIP_FILE_RE.match(os.path.basename(n))):
+                continue
+            words = visible_tokens(body_of(src_docs[n]))
+            if words:
+                issues.append(f'{n}: spine document has {len(words)} words of '
+                              f'text but no section in meta.json')
+    except StopIteration:
+        pass
 
         # The builder must remove legacy height="100%" sizing.
         for m in re.finditer(r'<img\b[^>]*>', t, re.I):
@@ -220,6 +321,46 @@ def main():
         issues.append(f'possible untranslated English paragraphs: {len(english_hits)}')
         for n, ratio, preview in english_hits[:12]:
             issues.append(f'  {n} ({ratio:.0%}): {preview}')
+
+    # Optional per-book glossary checks. If work/glossary.json exists, verify
+    # that proper names are kept, translated terms are present, and forbidden
+    # variants are absent. This is generic: no book-specific terms are built in.
+    glossary = load_glossary(work)
+    if glossary:
+        visible = '\n'.join(
+            html.unescape(re.sub(r'<[^>]+>', ' ',
+                                 z.read(n).decode('utf-8', 'ignore')))
+            for n in names if n.endswith(('.html', '.xhtml')))
+        keep = glossary.get('keep', [])
+        translate = glossary.get('translate', {})
+        forbidden = glossary.get('forbidden', [])
+        for term in keep:
+            count = term_count(visible, term)
+            if count == 0:
+                issues.append(f'glossary keep term missing: {term}')
+            for suffix in ('-nya', '-ku', '-mu'):
+                bad = term + suffix
+                if bad in visible:
+                    issues.append(f'glossary keep term inflected: {bad}')
+        for source, target in translate.items():
+            source_count = term_count(visible, source)
+            target_count = term_count(visible, target)
+            # Only require the target when the source actually occurs. A
+            # per-book glossary may list terms that this volume never uses.
+            if source_count:
+                issues.append(
+                    f'glossary source term still present: {source} ({source_count})')
+                if target_count == 0:
+                    issues.append(f'glossary target missing: {target}')
+        for term in forbidden:
+            count = term_count(visible, term)
+            if count:
+                issues.append(f'glossary forbidden term present: {term} ({count})')
+        report.append(
+            f'glossary: keep={len(keep)}, translate={len(translate)}, '
+            f'forbidden={len(forbidden)}')
+    else:
+        report.append('glossary: none (skipped)')
 
     # Report
     report.append(f'entries: {len(names)}')

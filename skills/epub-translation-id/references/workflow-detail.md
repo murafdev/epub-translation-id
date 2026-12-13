@@ -45,10 +45,12 @@ python3 "$SKILL_DIR/scripts/extract_sections.py" "$EPUB" "$WORK"
 Yang dilakukan skrip:
 - membaca setiap XHTML di spine, melewati cover/TOC/nav/copyright;
 - mengambil judul dari `<title>`;
-- mengubah setiap `<p>` atau heading `<h1>`–`<h6>` menjadi satu baris;
+- mengubah setiap elemen blok yang berisi teks (`<p>`, `<h1>`–`<h6>`, `<div>`, `<li>`, `<td>`, `<blockquote>`, dst.) menjadi satu baris;
+- memakai heading pertama sebagai judul jika `<title>` sama di banyak file;
 - menandai italic dengan `{i}...{/i}` dan bold dengan `{b}...{/b}`;
 - mempertahankan `***`;
-- mencatat gambar inline dan indeks paragrafnya ke `meta.json`;
+- mencatat setiap `<img>` dan `<svg>` (di mana pun posisinya) beserta indeks paragrafnya ke `meta.json`;
+- membandingkan hasil dengan teks sumber yang terlihat; keluar dengan kode `3` dan baris `LOSS` jika ada teks yang tidak tertangkap;
 - menghitung hash semua file gambar ke `image_manifest.json`.
 
 Section seperti “About the Author” dan “Newsletter” **ikut diekstrak** dan harus diterjemahkan. Halaman yang hanya berisi gambar tidak muncul di `src/`; builder mempertahankannya.
@@ -93,6 +95,27 @@ Sebelum menerjemahkan satu paragraf, baca minimal paragraf sebelumnya dan sesuda
 - siapa yang dirujuk “dia”;
 - apakah kalimat itu perintah, larangan, pertanyaan retoris, atau penjelasan.
 
+## 3a. Istilah dan glosarium
+
+Buat dua lapisan:
+
+- `$WORK/glossary.json` — aturan mesin:
+  ```json
+  {
+    "keep": ["NamaDiri"],
+    "translate": {"Source Title": "Judul Terjemahan"},
+    "forbidden": ["Bentuk Lama"]
+  }
+  ```
+- `docs/GLOSSARY.md` — keputusan manusia, memakai `references/glossary-template.md`.
+
+Aturan:
+- Nama diri tidak diinfleksikan (`-nya`, `-ku`, `-mu`).
+- Tulis semua gelar/judul, kategorikan, lalu putuskan **Tetap** atau **Terjemahkan**.
+- Catat dependensi: perubahan “X God” memengaruhi “X God Style”, “X God Armor”, dst.
+- Setelah perubahan istilah, audit target semua baris terdampak; jangan hanya find/replace.
+- Alur lengkap: `references/terminology-workflow.md`.
+
 ## 4. Membangun EPUB
 
 ```bash
@@ -100,15 +123,18 @@ python3 "$SKILL_DIR/scripts/build_epub.py" "$EPUB" "$WORK" "$OUT"
 ```
 
 Builder:
-- menyalin isi EPUB asli ke `$WORK/build`;
-- mempertahankan `<head>`, atribut `<body>`, dan wrapper `<div>` tunggal;
-- mengganti XHTML section yang punya file terjemahan;
-- menyisipkan gambar inline berdasarkan `meta.json`;
-- memperbarui judul section, TOC, NCX, label halaman gambar, dan bahasa;
+- menyalin isi EPUB asli ke `$WORK/build` (folder kerja sementara; dihapus setelah EPUB ditulis atau build gagal, kecuali `--keep-build`);
+- mengganti teks setiap baris **di tempat** pada XHTML section yang punya file terjemahan. Semua tag, class, `id`, wrapper, gambar, dan SVG tetap di posisinya;
+- menempatkan ulang link dalam paragraf di sekitar teks yang sama (lihat `WARNING` jika teks link tidak ditemukan);
+- memeriksa dulu bahwa dokumen sumber cocok dengan `src/`, jumlah baris `id/` benar, dan penanda seimbang. Jika tidak, build berhenti tanpa menulis EPUB;
+- memperbarui judul section, TOC, NCX (termasuk `docTitle`), label halaman gambar, dan bahasa. Label diganti sekali jalan, hanya di halaman non-section dan `<text>` NCX;
+- mengambil `docTitle` dari `metadata.json`;
 - menerapkan `auxiliary.json` pada halaman promosi/watermark;
-- menormalkan semua `<img>`;
+- memperbaiki `<img>` ber-`height:100%` tanpa menyentuh atribut lain;
 - membuat cover fallback;
 - menulis ZIP EPUB.
+
+`meta.json` dari versi ekstraktor lama (tanpa `title_in_body`) tetap didukung; terjemahan yang sudah ada tidak perlu diekstrak ulang.
 
 Metadata opsional di `$WORK/metadata.json`:
 
@@ -127,7 +153,14 @@ unzip -t "$OUT"
 
 ```bash
 python3 "$SKILL_DIR/scripts/validate_epub.py" "$EPUB" "$OUT" "$WORK"
+python3 "$SKILL_DIR/scripts/check_alignment.py" "$WORK"
+python3 "$SKILL_DIR/scripts/qa_report.py" "$WORK"
+python3 "$SKILL_DIR/scripts/check_terms.py" "$WORK" --strict
+python3 "$SKILL_DIR/scripts/final_check.py" "$EPUB" "$OUT" \
+  --workdir "$WORK" --chapters "$WORK/chapters"
 ```
+
+`validate_epub.py` memeriksa `work/glossary.json` jika ada. `check_alignment.py` fokus pada baris/marker; `qa_report.py` pada angka/tanda baca/bahasa; `check_terms.py` pada glosarium; `final_check.py` pada bukti akhir EPUB/TXT.
 
 Skrip memeriksa:
 - semua XHTML/XML valid;
@@ -139,13 +172,15 @@ Skrip memeriksa:
 - jumlah baris `src` vs `id`;
 - sisa kata Inggris per paragraf, dengan nama file dan cuplikan;
 - gambar yang masih memakai `height:100%`;
+- perbandingan langsung dengan EPUB sumber: file yang hilang, referensi gambar per dokumen, link `<a href>` per dokumen, fragmen link (`#id`) yang valid di sumber, cakupan teks `src/`, dan dokumen spine berteks yang belum diekstrak;
 - laporan ditulis ke `validation.txt`.
 
 Skrip keluar dengan kode `2` jika ada temuan. Temuan “possible untranslated English paragraphs” biasanya berarti halaman tambahan (About the Author, Newsletter, promo) belum diterjemahkan.
 
-Validasi tambahan jika WeasyPrint tersedia:
+Validasi tambahan jika WeasyPrint tersedia (build dengan `--keep-build` agar `$WORK/build` tidak dihapus):
 
 ```bash
+python3 "$SKILL_DIR/scripts/build_epub.py" "$EPUB" "$WORK" "$OUT" --keep-build
 cd "$WORK"
 python3 - <<'PY'
 from weasyprint import HTML
@@ -207,7 +242,7 @@ Periksa:
 
 Durasi dihitung dari jumlah kata (termasuk judul) pada `--wpm`, default 140 kata/menit, dibulatkan ke detik. Default ini sengaja konservatif sebagai upper bound; 150–160 memberi estimasi lebih cepat. Ini estimasi; kecepatan TTS tiap mesin berbeda.
 
-Penamaan: `Chapter N`/`Bab N` menjadi `bab-XX.txt`; `Interlude`/`Selingan` menjadi `selingan-XX.txt`; judul lain menjadi slug. Untuk buku dengan pola judul berbeda, sesuaikan `CHAPTER_RE`/`INTERLUDE_RE`.
+Penamaan: `Chapter N`/`Bab N` menjadi `bab-XX.txt`; `Interlude`/`Selingan` menjadi `selingan-XX.txt`; `Extra Chapter`/`Bab Ekstra` menjadi `ekstra-XX.txt`; judul lain menjadi slug. Untuk buku dengan pola judul berbeda, sesuaikan `CHAPTER_RE`/`EXTRA_RE`/`INTERLUDE_RE`.
 
 ## 8. Laporan akhir
 
@@ -221,4 +256,6 @@ Sertakan:
 - jumlah `<img>`;
 - validasi XML;
 - jumlah isu penyelarasan paragraf;
+- status `glossary.json`/`docs/GLOSSARY.md`;
+- path backup versi sebelumnya;
 - contoh perbaikan penting.

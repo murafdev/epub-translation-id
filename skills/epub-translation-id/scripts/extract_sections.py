@@ -10,46 +10,29 @@ Outputs:
     WORKDIR/image_manifest.json
 
 Each src file contains the section title on line 1, followed by one paragraph
-per line. Italic text is marked {i}...{/i}; bold text is marked {b}...{/b};
-scene breaks remain ***. Inline images are recorded in meta.json with the
-paragraph index used by build_epub.py.
+per line. Every block element with text becomes a line (p, h1-h6, div, li,
+td, blockquote, ...). Italic text is marked {i}...{/i}; bold text is marked
+{b}...{/b}; scene breaks remain ***. Every <img> and <svg> in the body is
+recorded in meta.json with the paragraph index used by build_epub.py, wherever
+it sits (inside <p>, <div>, <figure>, or directly in <body>).
+
+Self-check: the visible text of each section is compared with what was
+extracted. If any text would be lost, the script prints LOSS lines and exits 3.
 """
 import sys, os, re, json, html, hashlib, zipfile
 import xml.etree.ElementTree as ET
+from collections import Counter
 from urllib.parse import unquote
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from epub_html import (SKIP_FILE_RE, HEADINGS, body_of, extract_blocks,  # noqa: E402
+                       visible_tokens, line_tokens, missing_tokens, plain, norm)
 
 NS = {
     'opf': 'http://www.idpf.org/2007/opf',
     'dc': 'http://purl.org/dc/elements/1.1/',
 }
 IMG_EXT = ('.jpg', '.jpeg', '.png', '.gif', '.webp', '.svg')
-
-# Anchored so a chapter named "chapter-3-the-title.html" is not skipped.
-SKIP_FILE_RE = re.compile(
-    r'^(toc|tableofcontents|contents|cover|coverpage|titlepage|nav|jln|copyright)\b',
-    re.I)
-
-
-def clean_text(fragment):
-    """Convert an HTML fragment to plain text with {i} and {b} markers."""
-    # Inline styles used by Sigil/InDesign.
-    fragment = re.sub(
-        r'<span[^>]*font-style:\s*italic[^>]*>(.*?)</span>',
-        lambda m: '\x01' + m.group(1) + '\x02',
-        fragment, flags=re.S | re.I)
-    # Semantic inline tags.
-    fragment = re.sub(r'<(i|em)\b[^>]*>(.*?)</\1>',
-                      lambda m: '\x01' + m.group(2) + '\x02',
-                      fragment, flags=re.S | re.I)
-    fragment = re.sub(r'<(b|strong)\b[^>]*>(.*?)</\1>',
-                      lambda m: '\x03' + m.group(2) + '\x04',
-                      fragment, flags=re.S | re.I)
-    fragment = re.sub(r'<br\s*/?>', ' ', fragment, flags=re.I)
-    fragment = re.sub(r'<[^>]+>', '', fragment)
-    fragment = html.unescape(fragment).replace('\xa0', ' ')
-    fragment = re.sub(r'\s+', ' ', fragment).strip()
-    return (fragment.replace('\x01', '{i}').replace('\x02', '{/i}')
-            .replace('\x03', '{b}').replace('\x04', '{/b}'))
 
 
 def section_id(name, fallback):
@@ -92,72 +75,71 @@ def main():
     }
     spine = [i.get('idref') for i in opf.findall('.//opf:spine/opf:itemref', NS)]
 
-    sections = []
-    used = set()
+    # Pass 1: parse every candidate document.
+    docs = []
     for idx, idref in enumerate(spine, 1):
         href = manifest.get(idref)
         if not href:
             continue
         name = os.path.normpath(os.path.join(base, unquote(href))).replace('\\', '/')
-        if not name.lower().endswith(('.html', '.xhtml')):
+        if not name.lower().endswith(('.html', '.xhtml', '.htm')):
             continue
         if SKIP_FILE_RE.match(os.path.basename(name)):
             continue
         raw = z.read(name).decode('utf-8', 'ignore')
-        if '<body' not in raw:
+        body = body_of(raw)
+        if not body:
             continue
-
         title_m = re.search(r'<title[^>]*>(.*?)</title>', raw, re.S | re.I)
-        title = clean_text(title_m.group(1)) if title_m else os.path.basename(name)
-        body = raw.split('<body', 1)[1]
-        body = body.split('>', 1)[1].split('</body>', 1)[0]
+        title = ''
+        if title_m:
+            title = re.sub(r'<[^>]+>', '', title_m.group(1))
+            title = html.unescape(title).replace('\xa0', ' ')
+            title = re.sub(r'\s+', ' ', title).strip()
+        lines, images = extract_blocks(body)
+        docs.append((idx, name, title, body, lines, images))
 
-        lines = []
-        images = []
-        for m in re.finditer(r'<(p|h[1-6])([^>]*)>(.*?)</\1>', body, re.S | re.I):
-            attrs, inner = m.group(2), m.group(3)
-            if '<img' in inner.lower():
-                cls = re.search(r'class="([^"]*)"', attrs, re.I)
-                cls_name = cls.group(1) if cls else 'P_TEXTBODY_CENTERALIGN_PAGEBREAK'
-                for img in re.findall(r'<img[^>]*>', inner, re.I):
-                    images.append({
-                        'index': len(lines),
-                        'tag': f'<p class="{cls_name}"><span>{img}</span></p>',
-                    })
-                # Image-only blocks are not text paragraphs. If a block mixes
-                # text and an image, the text is kept and the image is anchored
-                # at the paragraph index before that text.
-                text = clean_text(inner)
-                if text:
-                    lines.append(text)
-                continue
-            text = clean_text(inner)
-            if text:
-                lines.append(text)
+    # Many EPUBs reuse the book title (or "Unknown") as <title> in every file.
+    # Such a title cannot name a chapter, so the first heading is used instead.
+    title_counts = Counter(norm(d[2]) for d in docs if d[2])
 
+    sections = []
+    losses = []
+    used = set()
+    for idx, name, title, body, lines, images in docs:
         if not lines:
             continue
-        norm = lambda s: re.sub(r'[^a-z0-9]+', '', s.lower())
+        first = lines[0]
+        first_plain = plain(first['text'])
+        shared_title = not title or title_counts[norm(title)] > 1
         title_removed = False
-        if title and lines and norm(title) and norm(lines[0])[:20] == norm(title)[:20]:
-            # The body often repeats the <title> as an <h1>. Keep only the
-            # title from <title>; image indices are already in title-inclusive
-            # coordinates in this case.
+        if shared_title and first['tag'] in HEADINGS:
+            title = first_plain
             lines = lines[1:]
             title_removed = True
+        elif title and norm(first_plain) == norm(title):
+            # The body repeats <title> as a heading. Image indices are already
+            # in title-inclusive coordinates in this case.
+            lines = lines[1:]
+            title_removed = True
+        if not title:
+            title = os.path.basename(name)
         if not lines:
             continue
 
         if not title_removed:
-            # The body had no title paragraph. build_epub.py still generates a
-            # title heading. A leading image (index 0) stays before that
-            # heading; later images shift by one to keep their text-relative
-            # position in the generated section.
+            # build_epub.py generates a title heading. A leading image
+            # (index 0) stays before that heading; later images shift by one to
+            # keep their text-relative position in the generated section.
             for im in images:
                 if im['index'] > 0:
                     im['index'] += 1
 
-        content = [title] + lines
+        content = [title] + [l['text'] for l in lines]
+
+        # Self-check against an independent view of the visible text.
+        gaps = missing_tokens(visible_tokens(body), line_tokens(content))
+
         sid = unique_id(section_id(name, idx), used)
         used.add(sid)
         outname = f'section-{sid}.txt'
@@ -168,9 +150,14 @@ def main():
             'file': name,
             'title': title,
             'paragraphs': len(content),
+            # True: line 1 of src/id is the heading in the body. False: the
+            # title exists only in <title>/TOC and has no body paragraph.
+            'title_in_body': title_removed,
             'images': images,
         })
         print(f'{outname}: {len(content)} paragraf, {len(images)} gambar')
+        for gap in gaps:
+            losses.append(f'LOSS {outname} ({name}): "{gap[:120]}"')
 
     image_manifest = {}
     for n in z.namelist():
@@ -186,6 +173,11 @@ def main():
     with open(os.path.join(work, 'image_manifest.json'), 'w', encoding='utf-8') as f:
         json.dump(image_manifest, f, ensure_ascii=False, indent=1)
     print(f'images: {len(image_manifest)}')
+    if losses:
+        print(f'\nWARNING: {len(losses)} text fragment(s) not captured:')
+        for line in losses:
+            print(line)
+        sys.exit(3)
 
 
 if __name__ == '__main__':

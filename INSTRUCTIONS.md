@@ -78,9 +78,32 @@ unzip -t "$OUT"
 
 Target: `issues: 0`, semua gambar identik, dan tidak ada paragraf Inggris yang tertinggal.
 
+QA tambahan (laporan ditulis ke `$WORK`):
+
+```bash
+python3 "$SKILL_DIR/scripts/check_alignment.py" "$WORK"
+python3 "$SKILL_DIR/scripts/check_terms.py" "$WORK" --strict   # butuh work/glossary.json
+python3 "$SKILL_DIR/scripts/check_pov.py" "$WORK" --strict
+python3 "$SKILL_DIR/scripts/qa_report.py" "$WORK"        # warning
+python3 "$SKILL_DIR/scripts/check_pronouns.py" "$WORK"   # warning
+python3 "$SKILL_DIR/scripts/check_literal.py" "$WORK"    # warning
+python3 "$SKILL_DIR/scripts/check_register.py" "$WORK"   # warning; aturan di work/register.json
+```
+
+Detail cara membaca laporan: `skills/epub-translation-id/references/qa-scripts.md`.
+
 ### 6. Audit terjemahan
 
 Lakukan audit paragraf, kalimat, dan kelompok chapter independen. Perbaiki temuan, build ulang, lalu audit lagi sampai tidak ada kesalahan makna yang pasti. Catat perubahan di `translation-revision-notes.md`.
+
+Terapkan perbaikan per baris dengan `apply_fixes.py` (cek dulu dengan `--dry-run`):
+
+```bash
+python3 "$SKILL_DIR/scripts/apply_fixes.py" "$WORK" fixes.json --dry-run
+python3 "$SKILL_DIR/scripts/apply_fixes.py" "$WORK" fixes.json
+```
+
+`fixes.json` berisi daftar `{"section": "0005", "line": 84, "old": "...", "new": "...", "reason": "..."}`.
 
 ### 7. Ekstrak chapter TXT
 
@@ -88,7 +111,13 @@ Lakukan audit paragraf, kalimat, dan kelompok chapter independen. Perbaiki temua
 python3 "$SKILL_DIR/scripts/extract_chapters.py" "$OUT" "$WORK" "$CHAPTERS"
 ```
 
-Hasil: `bab-01.txt`, `selingan-01.txt`, dan `daftar-isi.txt`.
+Hasil: `bab-01.txt`, `selingan-01.txt`, `ekstra-01.txt`, dan `daftar-isi.txt`.
+
+Bukti akhir:
+
+```bash
+python3 "$SKILL_DIR/scripts/final_check.py" "$EPUB" "$OUT" --workdir "$WORK" --chapters "$CHAPTERS"
+```
 
 - TXT chapter hanya berisi judul dan paragraf.
 - Durasi TTS hanya ada di `daftar-isi.txt`.
@@ -108,6 +137,10 @@ Sertakan path EPUB, folder chapter, jumlah kata, hasil `unzip -t`, jumlah gambar
 | `src X lines, id Y lines` | Kembalikan satu baris = satu paragraf |
 | `mimetype is compressed` | Build ulang dengan `build_epub.py` |
 | TOC masih Inggris | Tambahkan label ke `common_labels` atau `auxiliary.json` |
+| Ekstraktor mencetak `LOSS ...` (kode 3) | Ada teks sumber yang tidak tertangkap; selesaikan sebelum menerjemahkan |
+| Build berhenti tanpa menulis EPUB | Jumlah baris `id/`, penanda `{i}`/`{b}`, atau dokumen sumber tidak cocok; baca pesan error |
+| `WARNING` link tidak ditemukan | Teks link (URL, nomor catatan kaki) harus tetap ada di terjemahan |
+| `check_terms --strict` gagal | Ganti istilah terlarang atau perbarui `glossary.json` dan `docs/GLOSSARY.md` |
 
 ## Etika
 
@@ -118,6 +151,7 @@ Terjemahkan hanya karya yang Anda punya haknya. Jangan menyebarkan EPUB sumber a
 - [ ] Semua section berteks punya `id/section-XXXX.txt`.
 - [ ] Jumlah baris `src` = `id`.
 - [ ] `validate_epub.py` mencetak `issues: 0`.
+- [ ] `check_alignment.py`, `check_terms.py --strict`, `check_pov.py --strict`, dan `final_check.py` lulus.
 - [ ] Semua gambar identik dan jumlah `<img>` sesuai.
 - [ ] TXT chapter bersih; durasi hanya di `daftar-isi.txt`.
 - [ ] `unzip -t` tidak melaporkan error.
