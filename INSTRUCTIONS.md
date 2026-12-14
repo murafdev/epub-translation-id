@@ -4,24 +4,23 @@ Panduan untuk manusia. Instruksi yang dibaca agent ada di [`skills/epub-translat
 
 ## Instalasi
 
-Lihat bagian [Install](README.md#install) di README.
+```bash
+npx skills add murafdev/epub-translation-id -g -y
+```
+
+Skill terpasang di `~/.agents/skills/epub-translation-id` dan dipakai bersama oleh semua agent yang terdeteksi.
 
 ## Prasyarat
 
 - Python 3.8+
-- Node.js 18+ dengan `npx` untuk instalasi
+- Node.js 18+ (untuk `npx`); tanpa Node, pakai `./install.sh` dari clone repo
 - EPUB sumber yang Anda berhak terjemahkan
-- Opsional: `indonesia-eyd-writing-skill`, WeasyPrint, dan `pdfimages`
+- Opsional: WeasyPrint dan `pdfimages` untuk memeriksa render gambar
 
 ## Workspace
 
 ```bash
-# Sesuaikan dengan host:
-# OpenCode:    SKILL_DIR="$HOME/.config/opencode/skills/epub-translation-id"
-# Claude Code: SKILL_DIR="$HOME/.claude/skills/epub-translation-id"
-# Codex:       SKILL_DIR="$HOME/.agents/skills/epub-translation-id"
-# Gemini CLI:  SKILL_DIR="$HOME/.gemini/skills/epub-translation-id"
-SKILL_DIR="${SKILL_DIR:-$HOME/.agents/skills/epub-translation-id}"
+SKILL_DIR="$HOME/.agents/skills/epub-translation-id"   # lokasi bawaan npx skills
 
 EPUB="/path/ke/buku.epub"
 WORK="/path/ke/kerja"
